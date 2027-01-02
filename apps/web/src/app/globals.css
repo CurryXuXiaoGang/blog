@@ -36,6 +36,9 @@ html {
 
 body {
   margin: 0;
+  /* Clear of a notch, rounded corners and the home bar, on a page that reaches the screen's edges;
+     0 elsewhere. */
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   font-size: var(--text-base);
 }
 
@@ -49,7 +52,8 @@ h1 {
 .skip-link {
   position: absolute;
   top: var(--space-2);
-  left: var(--space-2);
+  /* Placed from the page's edge, not from the body's padding. */
+  left: calc(var(--space-2) + env(safe-area-inset-left));
   padding: var(--space-2) var(--space-4);
   background-color: var(--bg);
   color: var(--fg);

@@ -7,6 +7,7 @@ from typing import cast
 
 from sqlalchemy import (
     ColumnElement,
+    Label,
     Row,
     Select,
     Text,
@@ -115,6 +116,24 @@ def _likes() -> ColumnElement[int]:
     return liked.scalar_subquery()
 
 
+def _counts(
+    *, with_views: bool, with_likes: bool
+) -> tuple[Label[int] | Label[None], Label[int] | Label[None]]:
+    """The `views` and `likes` of the row's post; one not asked for is NULL."""
+    return (
+        (_views() if with_views else null()).label("views"),
+        (_likes() if with_likes else null()).label("likes"),
+    )
+
+
+async def find_counts(
+    session: AsyncSession, post_id: uuid.UUID, *, with_views: bool, with_likes: bool
+) -> Row[int | None, int | None]:
+    columns = _counts(with_views=with_views, with_likes=with_likes)
+    statement = select(*columns).select_from(Post).where(Post.id == post_id)
+    return (await session.execute(statement)).one()
+
+
 async def list_published(
     session: AsyncSession,
     *,
@@ -153,10 +172,7 @@ async def list_published(
     )
     statement = (
         _with_profile(_published().join(page, page.c.id == Post.id))
-        .add_columns(
-            (_views() if with_views else null()).label("views"),
-            (_likes() if with_likes else null()).label("likes"),
-        )
+        .add_columns(*_counts(with_views=with_views, with_likes=with_likes))
         .order_by(page.c.position)
     )
     rows = (await session.execute(statement)).all()

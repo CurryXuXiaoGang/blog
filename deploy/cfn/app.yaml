@@ -157,6 +157,7 @@ Resources:
               - { Name: MEDIA_BUCKET, Value: !Ref MediaBucketName }
               - { Name: AUTHOR_PROFILES_ENABLED, Value: !Ref AuthorProfilesEnabled }
               - { Name: OPEN_WRITING_ENABLED, Value: !Ref OpenWritingEnabled }
+              - { Name: REACTIONS_ENABLED, Value: 'true' }
               - { Name: VIEW_COUNT_ENABLED, Value: 'true' }
             Secrets:
               - { Name: DB_USER, ValueFrom: !Sub '${DbSecretArn}:username::' }

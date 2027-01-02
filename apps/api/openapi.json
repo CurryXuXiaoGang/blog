@@ -1656,6 +1656,17 @@
             "title": "Language",
             "type": "string"
           },
+          "likes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Likes"
+          },
           "next": {
             "anyOf": [
               {
@@ -1717,6 +1728,17 @@
           "url": {
             "title": "Url",
             "type": "string"
+          },
+          "views": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views"
           }
         },
         "required": [
@@ -1733,7 +1755,9 @@
           "bodyMarkdown",
           "previous",
           "next",
-          "tags"
+          "tags",
+          "views",
+          "likes"
         ],
         "title": "PostDetail",
         "type": "object"

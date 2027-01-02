@@ -204,10 +204,15 @@ test('作者主页的元信息 / 不存在或关闭：带 noindex，没有 canon
   expect(html).not.toContain('rel="canonical"')
 })
 
-/** The view count and the buttons load in the browser, and push down what is below them. */
+/** The view count comes with the page; the buttons are usable once their script has arrived. */
 async function waitForPostExtras(page: Page): Promise<void> {
   await expect(page.getByRole('article').getByText(/^阅读 [\d,]+$/)).toBeVisible()
-  await expect(page.getByRole('group', { name: '点赞和收藏' })).toBeVisible()
+  const rail = page.getByRole('group', { name: '互动', exact: true })
+  // The server draws the same buttons, which cannot be used.
+  await expect(rail.getByRole('button', { name: /^点赞/ })).toHaveAttribute(
+    'aria-disabled',
+    'false',
+  )
 }
 
 /** Posts alike enough to be found together and to be each other's related posts. */

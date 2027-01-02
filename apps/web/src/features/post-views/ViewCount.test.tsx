@@ -8,14 +8,6 @@ vi.mock('@/lib/api-client', () => ({ getPostStats: vi.fn(), countPostView: vi.fn
 
 let visibility: DocumentVisibilityState
 
-function answer(status: number | undefined, views?: number): void {
-  vi.mocked(getPostStats).mockResolvedValue(
-    (views === undefined
-      ? { error: {}, response: status && new Response(null, { status }) }
-      : { data: { views }, response: new Response(null, { status }) }) as never,
-  )
-}
-
 /** Lets time pass, and whatever was waiting for it happen. */
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 
@@ -26,10 +18,10 @@ async function turn(state: DocumentVisibilityState): Promise<void> {
   })
 }
 
-async function open(lang: 'zh' | 'en' = 'zh') {
+async function open(lang: 'zh' | 'en' = 'zh', views = 1234) {
   const page = render(
     <LanguageProvider initialLang={lang}>
-      <ViewCount slug="a" />
+      <ViewCount slug="a" views={views} />
     </LanguageProvider>,
   )
   await pass(0)
@@ -44,7 +36,6 @@ beforeEach(() => {
   vi.mocked(countPostView)
     .mockReset()
     .mockResolvedValue({ response: new Response(null, { status: 204 }) } as never)
-  answer(200, 1234)
 })
 
 afterEach(() => {
@@ -54,29 +45,17 @@ afterEach(() => {
 
 describe('文章页显示阅读量', () => {
   it.each([
-    ['zh', 1234, '阅读 1,234'],
-    ['en', 1234, '1,234 views'],
-    ['en', 1, '1 view'],
-    ['zh', 0, '阅读 0'],
-  ] as const)('显示阅读量 / 中英两种 %s %i', async (lang, views, text) => {
-    answer(200, views)
-    await open(lang)
+    ['zh', 1234, '1,234', '阅读 1,234'],
+    ['en', 1234, '1,234', '1,234 views'],
+    ['en', 1, '1', '1 view'],
+    ['zh', 0, '0', '阅读 0'],
+  ] as const)('显示阅读量 / 中英两种 %s %i', async (lang, views, number, spoken) => {
+    const { container } = await open(lang, views)
 
-    expect(screen.getByText(text)).toBeInTheDocument()
-    expect(getPostStats).toHaveBeenCalledExactlyOnceWith({ path: { slug: 'a' } })
-  })
-
-  it.each([
-    ['500', 500],
-    ['默认关闭时的页面：读取 404', 404],
-    ['网络错误', undefined],
-  ])('计数读取失败 / %s：不显示数字，不发计数', async (_, status) => {
-    answer(status)
-    const { container } = await open()
-    await pass(6000)
-
-    expect(container).toBeEmptyDOMElement()
-    expect(countPostView).not.toHaveBeenCalled()
+    expect(screen.getByText(number)).toHaveAttribute('aria-hidden', 'true')
+    expect(container.querySelector('svg')!.closest('[aria-hidden="true"]')).not.toBeNull()
+    expect(screen.getByText(spoken).closest('[aria-hidden]')).toBeNull()
+    expect(getPostStats).not.toHaveBeenCalled()
   })
 })
 
@@ -93,39 +72,6 @@ describe('停留后计一次阅读', () => {
     await turn('visible')
     await pass(60_000)
     expect(countPostView).toHaveBeenCalledTimes(1)
-  })
-
-  it('停留满 5 秒 / 读取成功之前不计时也不发计数', async () => {
-    let succeed!: () => void
-    vi.mocked(getPostStats).mockReturnValue(
-      new Promise((resolve) => {
-        succeed = () => resolve({ data: { views: 10 } })
-      }) as never,
-    )
-    await open()
-    await pass(60_000)
-    expect(countPostView).not.toHaveBeenCalled()
-
-    succeed()
-    await pass(4999)
-    expect(countPostView).not.toHaveBeenCalled()
-    await pass(1)
-    expect(countPostView).toHaveBeenCalledTimes(1)
-  })
-
-  it('不足 5 秒或页面不可见 / 读取回来之前就离开', async () => {
-    let succeed!: () => void
-    vi.mocked(getPostStats).mockReturnValue(
-      new Promise((resolve) => {
-        succeed = () => resolve({ data: { views: 10 } })
-      }) as never,
-    )
-    const page = await open()
-    page.unmount()
-    succeed()
-    await pass(60_000)
-
-    expect(countPostView).not.toHaveBeenCalled()
   })
 
   it('不足 5 秒或页面不可见 / 隐藏期间不累计', async () => {
@@ -166,10 +112,11 @@ describe('停留后计一次阅读', () => {
       error: {},
       response: new Response(null, { status: 429 }),
     } as never)
-    const { container } = await open()
+    await open()
     await pass(60_000)
 
     expect(countPostView).toHaveBeenCalledTimes(1)
-    expect(container).toHaveTextContent(/^阅读 1,234$/)
+    expect(screen.getByText('1,234')).toBeInTheDocument()
+    expect(screen.getByText('阅读 1,234')).toBeInTheDocument()
   })
 })
