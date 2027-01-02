@@ -1260,7 +1260,7 @@ assert_called cloudformation deploy "SubnetIds=subnet-aaa111,subnet-bbb222"
 assert_called cloudformation deploy "WebDesiredCount=1"
 # 开关总是显式传模板默认值，不沿用栈里的旧值
 assert_called cloudformation deploy " AuthorProfilesEnabled=true"
-assert_called cloudformation deploy " OpenWritingEnabled=false"
+assert_called cloudformation deploy " OpenWritingEnabled=true"
 
 end_case
 
@@ -1479,7 +1479,7 @@ assert_called cloudformation deploy " AuthorProfilesEnabled=false"
 end_case
 
 # ================================================================
-# 用例 29b3：开放写作开关 / 改模板默认值即打开
+# 用例 29b3：开放写作开关 / 改模板默认值就传新值（关掉就是这样关）
 # ================================================================
 begin_case "开放写作开关__改了模板默认值，发布时带上"
 
@@ -1487,7 +1487,7 @@ git_dir="${_CASE_DIR}/repo"
 _make_git_repo "$git_dir"
 _deploy_copy="${_CASE_DIR}/deploy-copy"
 cp -R "$DEPLOY_DIR" "$_deploy_copy"
-_set_template_default "${_deploy_copy}/cfn/app.yaml" OpenWritingEnabled true
+_set_template_default "${_deploy_copy}/cfn/app.yaml" OpenWritingEnabled false
 
 _setup_release_responses "yes" "no" "no"
 _make_deploy_env "$_CASE_DIR"
@@ -1500,7 +1500,7 @@ PATH="$(_run_path)" \
   bash "${_deploy_copy}/release.sh" >/dev/null 2>&1 || rc=$?
 
 assert_exit "$rc" 0
-assert_called cloudformation deploy " OpenWritingEnabled=true"
+assert_called cloudformation deploy " OpenWritingEnabled=false"
 
 end_case
 

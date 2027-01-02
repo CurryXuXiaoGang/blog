@@ -677,7 +677,7 @@ aws cloudwatch enable-alarm-actions --region ap-southeast-1 --alarm-names curryx
 
 还要让那个人不能接着写：在博客后台的「作者」里停掉这个人，马上生效。已公开的文章不变，要撤掉仍到「全部文章」里逐篇下线。
 
-要让所有人都不能写，关[开放写作开关](#开放写作开关)要发一次版（改默认值、合并 PR、随发布生效），大约 20 分钟，不是马上的。先停掉正在捣乱的那个人。
+要让所有人都不能写，就关[开放写作开关](#开放写作开关)，不是马上的：走 PR，从决定关到生效大约 50 到 70 分钟；管理员用现有镜像直接重发，大约 10 分钟。所以先做上面两件。
 
 ---
 
@@ -717,20 +717,49 @@ deploy/release.sh --tag <标签>
 
 **要关**：先告诉维护 curryxu.com 首页的「curryxu主页」和站长，再把 `Default` 改回 `'false'`，同一个 PR 里把 `deploy/tests/assert_templates.py` 的 `test_app_author_profiles_switch` 和 `deploy/tests/run.sh` 用例 26 期望的值也改成 `false`（否则 `make check` 和发布都过不了），发 PR 合并。回滚不改这个开关：回滚不传它，沿用线上栈里的值。
 
-打开「开放写作」之前，「笔名审核」（`add-profile-review`）必须先上线。否则还没有公开文章的人，作者主页也打得开，与政策「第一篇文章通过以后才公开」不符。现在打开「作者资料」不受影响，因为别人还建不了资料。来源：协调者转来的政策核对结论。
+「开放写作」开着时，线上必须有「笔名审核」（`add-profile-review`，PR 62，已上线）。否则还没有公开文章的人，作者主页也打得开，与政策「第一篇文章通过以后才公开」不符。来源：协调者转来的政策核对结论。
 
 ### 开放写作开关
 
-登录的人都能开始写作，默认关闭。只有 `OpenWritingEnabled`、`AuthorProfilesEnabled` 都开着并且配置了站长账号才生效，缺一样就当关着。回滚不改这个开关：回滚不传它，沿用线上栈里的值。
+登录的人都能开始写作，线上**已经打开**（以改默认值的 PR 合并并发布为准）：`deploy/cfn/app.yaml` 里 `OpenWritingEnabled` 的 `Default` 是 `'true'`，发布时显式传给应用栈。只有 `OpenWritingEnabled`、`AuthorProfilesEnabled` 都开着并且配置了站长账号才生效，缺一样就当关着。回滚不改这个开关：回滚不传它，沿用线上栈里的值。应用自己的默认值仍是关。
 
-**打开**（要主人同意，单独一个 PR）：
+**急着让某一个人停下**：不用关开关，在博客后台「作者」里停写，马上生效，见[急的时候先做什么](#急的时候先做什么)。
 
-1. 先逐条做完 `openspec` 里 `add-open-writing` 的 design.md「对别人打开开关之前必须做完」的清单，少一条都不打开。
-2. 把 `deploy/cfn/app.yaml` 里 `OpenWritingEnabled` 的 `Default` 改为 `'true'`。
-3. 同一个 PR 里把守着默认值的两处检查也改成 `true`，否则 `make check` 和发布都过不了：`deploy/tests/assert_templates.py` 的 `test_app_open_writing_switch`（连同它上面说明里的「默认关闭」），和 `deploy/tests/run.sh` 用例 26 的 `OpenWritingEnabled=false`。
-4. 合并后等发布完成、旧任务全部换下，再用测试账号走一遍清单里的流程。
+**关掉**（所有人都不能写）：同一个 PR 里改四处，前三处少一处 `make check` 和发布都过不了：
 
-**关掉**：把上面第 2、3 步的三处改回 `'false'`，发 PR 合并，随发布生效，不是立即生效。关掉后别人不能写、传图、提交，也不能开始写作；已公开的文章照常显示，已开始过的人仍能导出和退出，站长不受影响，等待审核的文章站长仍能处理。
+1. `deploy/cfn/app.yaml` 里 `OpenWritingEnabled` 的 `Default` 改为 `'false'`。
+2. `deploy/tests/assert_templates.py` 的 `test_app_open_writing_switch` 期望的值改为 `'false'`（连同它上面说明里的「默认开启」）。
+3. `deploy/tests/run.sh` 用例 26 的 `OpenWritingEnabled=true` 改为 `false`。
+4. `deploy/tests/run.sh` 用例 29b3 里的两个 `false` 改为 `true`（`_set_template_default` 那行和最后的断言）。不改也能通过，但默认值已经是关，再改成关就证明不了发布会带上新值。
+
+从决定关到生效大约 50 到 70 分钟：合并前等必过的检查约 30 到 40 分钟，合并后发布约 20 到 30 分钟。等不了就先做下面的「快一点的关法」。
+
+**快一点的关法**（管理员，大约 10 分钟）：用线上正在跑的镜像重发一次，只把这个开关改成关。就是[手动发布](#日常发布)加[指定标签](#指定标签发布)，不构建镜像，跳过合并前后的检查。**没有在线上做过**：用假的 `aws`、`docker` 跑过 `release.sh`，时间按 2027-01-02 一次发布的日志估计（迁移和更新应用约 6 分钟）。要管理员 AWS 登录，Docker 要开着。
+
+先看两件：
+
+- **线上最近回滚过，或者说不准有没有，就不要用这个办法，走上面的 PR。** 回滚用的是当时本机检出里的模板，和镜像标签对应的那一份可能不同；照下面重发，点赞、阅读量的开关可能跟着变。
+- **本机的 `deploy/deploy.local.env` 或环境变量里有没有 `WEB_DESIRED_COUNT`。** 有的话，任务数会一起改，先去掉再做。
+
+1. 在 GitHub 的 Actions 里确认没有正在跑的 `deploy`，并且先不要合并任何 PR。
+2. `deploy/deploy.sh status`，记下「当前镜像标签」。
+3. 在没有未提交改动的主检出里 `git fetch origin`，再 `git switch --detach <标签>`。标签就是提交号，这样模板和线上一致，不会带上别的改动。
+4. 只改 `deploy/cfn/app.yaml` 一处：`OpenWritingEnabled` 的 `Default` 改为 `'false'`，不用提交。
+5. 运行 `git diff`，应该只有一行变化，而且这一行在 `OpenWritingEnabled:` 下面。**在 `AuthorProfilesEnabled:` 下面就是改错了**：那一行一模一样，只隔几行，改错了发布照样成功，线上所有署名和作者主页会都没了。不对就停下，`git restore deploy/cfn/app.yaml` 后从第 4 步重来。
+6. `deploy/deploy.sh release --tag <标签>`。输出里两个镜像都应是「已在仓库里，跳过构建和推送」；出现「构建镜像」就是标签填错了，按 Ctrl-C 停下，这时线上还没有变化。
+7. 看到「发布完成」后，打开 `https://blog.curryxu.com/write/guidelines`，应是「页面不存在」；再看一眼首页，文章下面还有作者的名字。名字没了就是第 4 步改错了行：马上改对，从第 5 步再做一遍。
+8. `git restore deploy/cfn/app.yaml`，再 `git switch main`。
+
+**做完马上补回代码**：照上面四处开 PR 合并。在它合并之前不要合并别的 PR，也不要重跑 `deploy`：`main` 里的默认值还是开，任何一次发布都会把它重新打开。`rollback` 关不掉它：回滚沿用线上的值。
+
+关掉以后：
+
+- 没开始过写作的人看到的和打开以前一样，「开始写作」和守则页是 404。
+- 已开始过的人打开写作页，看到「写作暂时关闭」，不能写、传图、提交、改资料，仍能导出和退出。正在写的人没存上的字还在，但只留在那个人的浏览器里，导出里没有；重新打开以后能恢复。
+- 已公开的文章和作者主页照常；站长照常写作，等待审核的文章和资料仍能处理。
+- 存下的笔名、守则版本、账号编号都还在，本人退出写作或注销时删。
+
+重新打开：把上面四处反过来改。
 
 **打开过之后不得回滚到下面任何一项之前**，出问题优先向前修复，或先关开关（办法和怎么查见[回滚](#回滚)的「开放写作打开过之后的下限」）。
 
@@ -781,8 +810,9 @@ deploy/deploy.sh rollback <标签>
 | `add-post-review`（PR 42） | 名单里开了两步验证的人不经审核就能直接公开文章；等待审核的文章没有页面能处理 |
 | `add-open-writing` 自己 | 不认停写记录：被停写而开了两步验证的人又能写；注销通知不删停写记录，会留下账号编号 |
 | `add-profile-review`（PR 62） | 作者改笔名和简介会立即公开，不经站长通过；等待通过的修改没有地方处理 |
+| `update-author-data-for-review`（PR 66） | 导出里没有审核状态、站长写的原因和停写时间；退出或注销后，清空的行留着精确到秒的删除时间，能和已注销标记对上，看得出是谁的 |
 
-回滚前逐项确认目标标签包含它们。标签就是提交号，打印「包含」或没有任何输出才算通过：前三条打印「包含」，后两条没有输出即包含：
+回滚前逐项确认目标标签包含它们。标签就是提交号，打印「包含」或没有任何输出才算通过：前三条和最后一条打印「包含」，中间两条没有输出即包含：
 
 ```bash
 git merge-base --is-ancestor 804567f4 <标签> && echo "包含 add-author-data-rights"
@@ -790,9 +820,10 @@ git merge-base --is-ancestor 3b35bfda <标签> && echo "包含 update-guest-post
 git merge-base --is-ancestor 45640519 <标签> && echo "包含 add-post-review"
 git cat-file -e <标签>:apps/api/app/content/authors/start_service.py
 git cat-file -e <标签>:apps/api/app/content/review/profiles_service.py
+git merge-base --is-ancestor 4912854a <标签> && echo "包含 update-author-data-for-review"
 ```
 
-打开开关之前，带这五项的版本要先发布完、旧任务全部换掉。
+打开开关之前，带这六项的版本要先发布完、旧任务全部换掉。
 
 ### 人工核对注销漏删的账号编号
 
