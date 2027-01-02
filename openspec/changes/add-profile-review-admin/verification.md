@@ -246,3 +246,19 @@ GitHub：`6b9d1377` 的 ci 成功（run 53224727258）。PR 现在和 `main` 冲
 | 后台页面、写作页、开放写作页、字表、`admin-api` 的单元测试 | 49 个文件 `2798 passed` |
 | 资料审核、后台权限、总后台、开始写作相关的后端测试（14 个文件） | `652 passed` |
 | `deploy/tests/assert_templates.py` | 退出码 0 |
+
+## OpenSpec Verify
+
+- 时间：2027-01-02　commit：`18a116fa`（已含 `origin/main`：PR 58、44）
+- 新上下文：**否。这是实现者按协调者的归档任务做的收口核对，不是一次新的独立复查**；独立复查是上面两次（`75fe2fb2`、`6b9d1377..4ae480b5`），之后合入上游带来的改动没有再独立复查。
+- CRITICAL：**0**。
+  - C1 已关闭：任务 3.1 的四窗口用例去掉了 `fixme`，本机 `4 passed`（见上一节，`ed2a5935`）。
+  - C2 已关闭：任务 4.2 按协调者决定勾选，依据是 GitHub 在 `29f3db68` 上整套通过；主规格的 MODIFIED 在合入 `18a116fa` 后又对过一遍，原有场景都在。合入之后的整套由归档这次推送的检查验证，没过就不合并。
+- WARNING、SUGGESTION：W1–W4、S1–S3 的处理见上，没有新增。
+
+## Baseline Compliance
+
+- 时间：2027-01-02　commit：`18a116fa`。上一次记录里的「部分」项：W1、W2、W3、S1 与 C1 已处理；没有未批准的偏离。
+- 仍没做（不是偏离，照实留着）：浏览器字号 200% 走查、`prefers-reduced-motion` 实测（没有新增动效）、邮件实际送达。
+
+合入 `18a116fa` 之后本机：`tsc`、`eslint`、`prettier`、`make api-contract`、`assert_templates.py` 通过；网页相关单元测试 85 个文件 `3526 passed`。
