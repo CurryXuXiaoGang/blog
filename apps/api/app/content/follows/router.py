@@ -74,7 +74,7 @@ follows_router = APIRouter(
 @follows_router.put(
     "",
     dependencies=[Depends(_limit_writes)],
-    responses=problem_responses(400, 401, 403, 404, 409, 429, 503),
+    responses=problem_responses(400, 401, 403, 404, 408, 409, 413, 429, 503),
 )
 async def set_follow(
     session: _Session, identity: _Reader, own_id: _OwnId, body: FollowInput
@@ -83,7 +83,7 @@ async def set_follow(
 
 
 # a POST so that the author is not in the address; it writes nothing and counts for nothing
-@follows_router.post("/state", responses=problem_responses(400, 401, 403, 404, 429, 503))
+@follows_router.post("/state", responses=problem_responses(400, 401, 403, 404, 408, 413, 429, 503))
 async def get_follow_state(
     session: _Session, identity: _Reader, own_id: _OwnId, body: FollowQuery
 ) -> FollowState:

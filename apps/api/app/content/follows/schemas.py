@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, StrictBool
 
 from app.content.schemas import PostListItem
 from app.core.schemas import CamelModel
@@ -17,7 +17,7 @@ class FollowQuery(CamelModel):
 
 
 class FollowInput(FollowQuery):
-    following: bool
+    following: StrictBool
 
 
 class FollowState(CamelModel):

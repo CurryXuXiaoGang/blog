@@ -166,6 +166,25 @@ async def test_关注和取消关注__不存在(
     assert await _rows(db_session, "readers") == 0
 
 
+@pytest.mark.parametrize("following", ["true", 1, 0, None])
+async def test_关注和取消关注__要不要关注只收布尔值(
+    reader: httpx.AsyncClient,
+    db_session: AsyncSession,
+    authors: dict[str, Post],
+    following: object,
+) -> None:
+    response = await reader.put(_FOLLOWS, json={"handle": "linyi", "following": following})
+
+    assert response.status_code == 400, response.text
+    assert await _rows(db_session) == 0
+
+
+def test_关注和取消关注__带正文的两个接口写明超时与过大(app: FastAPI) -> None:
+    paths = app.openapi()["paths"]
+    for operation in (paths[_FOLLOWS]["put"], paths[_STATE]["post"]):
+        assert {"408", "413"} <= set(operation["responses"])
+
+
 async def test_关注和取消关注__文章全下线后仍能取消(
     reader: httpx.AsyncClient, db_session: AsyncSession, authors: dict[str, Post]
 ) -> None:

@@ -3681,9 +3681,17 @@ export type SetFollowErrors = {
      */
     404: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Conflict
      */
     409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
     /**
      * Too Many Requests
      */
@@ -3771,6 +3779,14 @@ export type GetFollowStateErrors = {
      * Not Found
      */
     404: ProblemDetails;
+    /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
     /**
      * Too Many Requests
      */
