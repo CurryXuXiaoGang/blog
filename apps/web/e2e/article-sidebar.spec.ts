@@ -404,7 +404,10 @@ test('文章目录 / 宽屏与手机：每种宽度都只有一份，标题行�
 
     const row = await box(titleRow(page))
     const end = await box(titleRow(page).getByText(word, { exact: true }))
-    expect(Math.abs(end.x + end.width - (row.x + row.width)), `${width}`).toBeLessThanOrEqual(1)
+    // Beside the article the row fills the box, and has the box's padding in it.
+    const inset = width < 1024 ? 0 : 16
+    const rowEnd = row.x + row.width - inset
+    expect(Math.abs(end.x + end.width - rowEnd), `${width}`).toBeLessThanOrEqual(1)
     if (width < 1024) {
       expect(row.height, `${width}`).toBeGreaterThanOrEqual(44)
       await titleRow(page).click()

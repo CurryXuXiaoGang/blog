@@ -506,6 +506,8 @@ test('文章目录 / 宽屏与手机 — 1280px 键盘先到标题区与正文�
     header.getByRole('link', { name: 'curry' }),
     header.getByRole('link', { name: '示例标签' }),
     postBody(page).getByRole('link', { name: '正文里的链接' }),
+    page.getByRole('region', { name: '关于作者' }).getByRole('link', { name: 'curry' }),
+    asideToc(page).locator('summary'),
     asideToc(page).getByRole('link').first(),
   ]) {
     await page.keyboard.press('Tab')
