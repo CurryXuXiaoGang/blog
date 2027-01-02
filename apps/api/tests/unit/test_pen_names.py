@@ -404,6 +404,7 @@ def test_常见的名字都能用__类别不算符号的单个表情(base: str) 
         "\u1d04\u1d1c\u0280\u0280\u028f",  # small capitals
         "\U0001f172\U0001f184\U0001f181\U0001f181\U0001f188",  # letters in filled boxes
         "\U0001f130nna",  # and in an empty one
+        "\U0001f152\U0001f164\U0001f161\U0001f161\U0001f168",  # and in filled circles
         "\U0001f1e8 \U0001f1fa \U0001f1f7 \U0001f1f7 \U0001f1fe",  # flag halves
         "林\ua4da",
     ],
