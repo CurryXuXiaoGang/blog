@@ -1057,6 +1057,10 @@ export type PostPage = {
      */
     pageSize: number;
     /**
+     * Sorts
+     */
+    sorts: Array<'latest' | 'likes' | 'views'>;
+    /**
      * Total
      */
     total: number;
@@ -3714,6 +3718,10 @@ export type ListPostsData = {
          * Author
          */
         author?: string | null;
+        /**
+         * Sort
+         */
+        sort?: 'latest' | 'likes' | 'views';
     };
     url: '/api/v1/posts';
 };
@@ -3723,6 +3731,10 @@ export type ListPostsErrors = {
      * Bad Request
      */
     400: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
 };
 
 export type ListPostsError = ListPostsErrors[keyof ListPostsErrors];
