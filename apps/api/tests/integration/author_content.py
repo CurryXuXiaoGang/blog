@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -83,6 +84,43 @@ async def age_times(session: AsyncSession, age: timedelta) -> None:
     await session.commit()
 
 
+async def tables_with_an_owner(session: AsyncSession) -> set[str]:
+    """Every table of the database with a `user_id` column; from its catalog, as above."""
+    result = await session.execute(
+        text(
+            "SELECT table_name FROM information_schema.columns "
+            "WHERE table_schema = 'public' AND column_name = 'user_id'"
+        )
+    )
+    found = set(result.scalars())
+    await session.rollback()
+    return found
+
+
+async def rows_mentioning(session: AsyncSession, needles: Collection[str]) -> dict[str, int]:
+    """How many rows of each table contain one of `needles` anywhere, the whole row read as text;
+    tables with none are left out. The tables are those of the database's catalog, so that one no
+    model names is searched too."""
+    # r::text escapes these, and an empty needle is in every row
+    assert needles and all(needle and not set(needle) & set('"\\') for needle in needles)
+    tables = await session.scalars(
+        text(
+            "SELECT tablename FROM pg_tables "
+            "WHERE schemaname = 'public' AND tablename <> 'alembic_version'"
+        )
+    )
+    condition = " OR ".join(f"strpos(r::text, :n{i}) > 0" for i in range(len(needles)))
+    values = {f"n{i}": needle for i, needle in enumerate(needles)}
+    found = {}
+    for table in tables.all():
+        # names from the system catalog, the needles bound
+        query = f'SELECT count(*) FROM "{table}" AS r WHERE {condition}'  # noqa: S608
+        if count := (await session.execute(text(query), values)).scalar_one():
+            found[table] = count
+    await session.rollback()
+    return found
+
+
 def owned_tables() -> list[Table]:
     tables = [table for table in Base.metadata.sorted_tables if "user_id" in table.c]
     # so that finding nothing cannot pass, and a new table is looked at when it arrives
@@ -123,10 +161,13 @@ def working_copy(owner: str | None, **values: Any) -> PostWorkingCopy:
     )
 
 
-async def add_reviews(session: AsyncSession, writer: str) -> None:
+async def add_reviews(
+    session: AsyncSession, writer: str, *, body: str = "正文", reason: str = "请注明出处"
+) -> None:
     """Two more drafts of the writer's, one waiting for the site owner and one sent back."""
-    for state, reason in (("pending", None), ("returned", "请注明出处")):
+    for state, why in (("pending", None), ("returned", reason)):
         copy = working_copy(writer)
+        copy.body_markdown = body
         session.add(copy)
         await session.flush()
         session.add(
@@ -137,7 +178,7 @@ async def add_reviews(session: AsyncSession, writer: str) -> None:
                 state=state,
                 version=copy.version,
                 submitted_at=AT,
-                reason=reason,
+                reason=why,
             )
         )
     await session.commit()
