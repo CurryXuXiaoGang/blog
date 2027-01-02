@@ -6,11 +6,13 @@ import asyncio
 import threading
 import time
 import uuid
+from collections import OrderedDict
 from typing import cast
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.media import service
 from app.content.media.service import cover_candidates, cover_urls
 
 _HIDDEN = uuid.UUID(int=0xA)
@@ -334,3 +336,27 @@ async def test_生成小图不拖垮站点__读存储的线程占满时列表照
         await asyncio.gather(*stuck)
 
     assert covers == [None]
+
+
+async def test_生成小图不拖垮站点__同样的正文只找一次图(monkeypatch: pytest.MonkeyPatch) -> None:
+    scanned: list[str] = []
+
+    def scan(body: str) -> list[tuple[str, uuid.UUID]]:
+        scanned.append(body)
+        return []
+
+    monkeypatch.setattr(service, "cover_candidates", scan)
+    monkeypatch.setattr(service, "_scanned", OrderedDict())
+    monkeypatch.setattr(service, "_MAX_SCANNED", 2)
+
+    async def ask(*bodies: str) -> None:
+        posts = [(None, body) for body in bodies]
+        await cover_urls(cast(AsyncSession, None), posts, public_site_url="https://example.com")
+
+    await ask("甲", "乙")
+    await ask("甲", "乙")
+    assert scanned == ["甲", "乙"]
+    # an edited text is another text, and the one asked for longest ago makes room
+    await ask("甲", "甲改")
+    await ask("甲", "甲改", "乙")
+    assert scanned == ["甲", "乙", "甲改", "乙"]

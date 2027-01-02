@@ -25,7 +25,7 @@ function post(slug: string, title: string, language: 'zh' | 'en' = 'zh') {
     slug,
     title,
     summary: `${title}的摘要`,
-    coverImageUrl: null,
+    coverImageUrl: null as string | null,
     url: `https://blog.curryxu.com/posts/${slug}/`,
     publishedAt: '2026-12-26T17:00:00Z',
     updatedAt: '2026-12-26T17:00:00Z',
@@ -142,6 +142,16 @@ describe('排行榜', () => {
     expect(screen.getByRole('link', { name: '上一页' })).toHaveAttribute('href', '/ranking?page=1')
     expect(screen.queryByRole('link', { name: '下一页' })).not.toBeInTheDocument()
     expect(currentItem()).toEqual(['排行榜'])
+  })
+
+  it('列表里的小图 / 排行榜不放小图：文章有小图也没有图和框', async () => {
+    const thumbnail = `https://blog.curryxu.com/media/${'a'.repeat(32)}-thumb.jpg`
+    given([{ ...post('a', '第一'), coverImageUrl: thumbnail }])
+    const { container } = await openAt()
+
+    expect(ranks(container)).toHaveLength(1)
+    expect(container.querySelector('img, source, picture')).toBeNull()
+    expect(container.innerHTML).not.toContain('-thumb.jpg')
   })
 
   it('排行榜 / 名次：第 1 页从 1 数起，前三名另有样子', async () => {

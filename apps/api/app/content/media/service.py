@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import html
 import logging
 import re
 import uuid
+from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -77,6 +79,9 @@ _MARKDOWN_ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
 
 # its own, so that bucket reads, which fill the default threads, never hold up a list
 _COVER_SCAN = ThreadPoolExecutor(max_workers=1, thread_name_prefix="cover-scan")
+# what was found in the latest texts, by their digest; only that one thread touches it
+_scanned: OrderedDict[bytes, list[tuple[str, uuid.UUID]]] = OrderedDict()
+_MAX_SCANNED = 1000
 
 logger = logging.getLogger(__name__)
 
@@ -137,6 +142,19 @@ def _alts(body: str, reference: str) -> list[str]:
     return [text.strip() for _, text in sorted(found)]
 
 
+def _candidates(body: str) -> list[tuple[str, uuid.UUID]]:
+    """`cover_candidates`, once for each text: readers ask for the same lists over and over."""
+    key = hashlib.sha256(body.encode()).digest()
+    found = _scanned.get(key)
+    if found is None:
+        found = _scanned[key] = cover_candidates(body)
+        if len(_scanned) > _MAX_SCANNED:
+            _scanned.popitem(last=False)
+    else:
+        _scanned.move_to_end(key)
+    return found
+
+
 async def cover_urls(
     session: AsyncSession, posts: Sequence[tuple[str | None, str]], *, public_site_url: str
 ) -> list[str | None]:
@@ -144,7 +162,7 @@ async def cover_urls(
     (design D6)."""
     # in a thread: the texts are long, and this runs for every list
     candidates = await asyncio.get_running_loop().run_in_executor(
-        _COVER_SCAN, lambda: [cover_candidates(body) for _, body in posts]
+        _COVER_SCAN, lambda: [_candidates(body) for _, body in posts]
     )
     wanted = {
         (media_id, owner)
