@@ -77,20 +77,29 @@
 ### CRITICAL（2，归档前要解决）
 
 - **C1 tasks 3.1 未完成。** 四窗口那条是 `test.fixme`（`apps/web/e2e/open-writing-acceptance.spec.ts:237`），等 `add-open-writing`（PR 55），从没运行过。处理：保持未勾，照实记录。
+  - 复查后的处理（2027-01-02）：仍未勾，等 PR 55。
 - **C2 tasks 4.2 未勾。** 它要求的 `make check`、`make e2e` 在 `75fe2fb2` 上已由 GitHub 跑通（见下），产品基线已改；主规格核对记录在上一节（`942f694b`）。`origin/main` 上还没有 `blog-admin` 主规格（PR 58 未合入），归档时要再对一次。处理：本次不改 tasks，交作者决定是否勾选。
+  - 复查后的处理（2027-01-02）：仍未勾：等新提交的 GitHub 检查通过后由协调者决定。
 
 ### WARNING（4，只记录，未改代码）
 
 - **W1 决定没有回音后，那一项的「通过」「退回」可能点了没反应。** `ProfileRow.tsx:72-90`：`outcome` 为 `null`（决定没回音，重读也失败）时调 `onDecided` 就返回，`sending.current` 一直是 `true`。随后列表重读成功、资料没变时，`Pending.tsx:93` 的 `key` 不变，组件沿用旧状态。按钮看上去可用（`disabled` 数为 0），点了没有对话框、没有提示，焦点也没有去处；整页刷新后恢复。不会公开任何东西。临时用例复现（跑完已删）：`dialog after second click: NONE`、`dialog after return click: NONE`、`alert: none | disabled: 0`。从代码看，回 `review_gone` 而重读到同一 `seen`（作者改了又改回）走的是同一条路，这一种没有单独复现。现有用例「连重读也读不出来时」只覆盖了重读列表同样失败的情况。建议：`onDecided(null)` 时复位 `sending` 和 `busy`，并补这条用例。
+  - 复查后的处理（2027-01-02）：已修（`4d250a43`）。名单每读到一次，已经得到答复的那一行就解锁；自己的答复还没到时不解锁，不会重复发出同一个决定。三条用例：查它的重读失败、`review_gone` 后读到同一份、答复没到时重读；前两条改前失败，第三条去掉解锁条件会失败。
 - **W2 「通过的文章所有人都看得到」的场景缺直接测试。** 「从提交到公开」只有上面那条 fixme；「英文界面看别人的文章」没找到直接的用例（`e2e/authors.spec.ts:169` 只看作者主页一类的界面）。「我的文章」由 `test_文章管理列表__只列自己的` 覆盖。建议：随 3.1 一起补。
+  - 复查后的处理（2027-01-02）：「英文界面看别人的文章」加了直接用例（`e2e/open-writing-acceptance.spec.ts`，行为本来就对）；「从提交到公开」仍随 3.1。
 - **W3 场景「文章加资料」的「英文界面的数字也是 3」没有测。** `AdminEntry.test.tsx` 新增的那条只跑中文；英文只测过纯文章的数字。建议：把它改成中英两组。
+  - 复查后的处理（2027-01-02）：「文章加资料」改成中英两组；让数字漏掉资料时两组都失败。
 - **W4 提醒邮件只有中文。** `deploy/cfn/base.yaml:466`。规格给的原句就是中文，收件人只有站长；prod BR-13 点名的是发给读者和作者的邮件。按本次复查任务「缺一种算问题」记在这里，要不要补英文由产品负责人定。
+  - 复查后的处理（2027-01-02）：协调者决定补英文（2027-01-02）：同一条告警说明，中文在前、英文在后；规格、部署手册和 `assert_templates.py` 的逐字断言一起改（`d86702a1`），断言先失败后通过。
 
 ### SUGGESTION（3）
 
 - **S1 读屏分不清资料项是谁的。** `ProfileRow.tsx:129,137` 两个按钮的 `aria-describedby` 只指向「改了资料」，有两份以上时听到的一样；确认框也不写笔名。文章项是用标题描述的（`Pending.tsx:37`）。
+  - 复查后的处理（2027-01-02）：已改（`4d250a43`）：两个按钮还指向现在公开的笔名，只改简介时也有；确认框文字没变。改前两条用例失败。
 - **S2 fixme 那条解除前要改。** 它的注释还说在等审核页送回资料（已经合入）；`publicPages` 看的 `/tags/` 只列标签名，查不到标题，这一处断言是空的，应加上 `/tags/示例标签/`。
+  - 复查后的处理（2027-01-02）：fixme 的注释改准；查的页面加上 `/tags/示例标签/`，并在通过后确认它列出这篇。这一条仍是 `fixme`，没有运行过。
 - **S3 缺一条固定用例：资料通过、退回在来源不对时 403。** 实现是对的（见安全复查 1），但现有用例的来源检查没有点到这两个地址。
+  - 复查后的处理（2027-01-02）：加了 6 种组合的固定用例（通过、退回 × 别的网站、`null`、没有来源），答 403、库不变（`d86702a1`）；去掉来源检查时 6 条都失败。
 
 ### 处理结论
 
@@ -165,3 +174,18 @@ GitHub（PR 65，`75fe2fb2`）：
 | prod §3 能力地图 | 符合 | `blog-admin` 一行已补资料审核 |
 
 没做的：人工验收、邮件实际送达（要站长运行 `deploy/deploy.sh infra`）、200% 字号走查、看端到端截图。
+
+## 处理复查发现之后（2027-01-02）
+
+本机只跑了相关的：
+
+| 命令 | 结果 |
+|---|---|
+| 后端 pytest：`test_profile_reviews`、`test_profile_proposals`、`test_review_privacy`、`test_admin_access`、`test_site_admin_posts`、`test_owner_stats` | `251 passed` |
+| `vitest run src/features/blog-admin` | 10 个文件 `425 passed` |
+| `tsc --noEmit`、`eslint src e2e`、`prettier --check src e2e`、`ruff`、`mypy`、`make api-contract` | 通过 |
+| `deploy/tests/assert_templates.py` | 退出码 0 |
+| `openspec validate --strict` | 通过 |
+| 端到端 `open-writing-acceptance`、`blog-admin` | 推送时还在排队，结果另补 |
+
+整套检查等解完与 `main` 的冲突再跑。

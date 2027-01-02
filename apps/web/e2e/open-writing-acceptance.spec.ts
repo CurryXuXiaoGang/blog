@@ -219,7 +219,9 @@ for (const text of LANGS) {
 
 /** What one who is not the site owner is shown, across every public way to a post. */
 async function publicPages(request: APIRequestContext): Promise<string> {
-  const paths = ['/', '/tags/', '/archive/', '/search/?q=%E7%A4%BA%E4%BE%8B', '/feed.xml']
+  const search = '/search/?q=%E7%A4%BA%E4%BE%8B'
+  // /tags/ lists tag names only: the tag's own page is where a title would show
+  const paths = ['/', '/tags/', '/tags/示例标签/', '/archive/', search, '/feed.xml']
   const bodies = await Promise.all(paths.map(async (path) => (await request.get(path)).text()))
   return bodies.join('\n')
 }
@@ -231,9 +233,45 @@ async function window_(browser: Browser, account?: string): Promise<Page> {
   return context.newPage()
 }
 
-// Waits for add-open-writing (a reader starts writing by themselves; here the two writers are
-// invited instead) and for the review page of add-profile-review to send the profile it showed.
-// Replace addWriter with openWriting(true) and the button that starts writing once they are in.
+test.describe('英文界面看别人的文章', () => {
+  test.use({ locale: 'en-US' })
+
+  test('通过的文章所有人都看得到 / 英文界面看别人的文章', async ({ page }) => {
+    const TITLE = '示例：甲写的中文文章'
+    const BODY = '示例正文：这一段是作者写的中文。'
+    seedAuthor({ userId: WRITER, handle: HANDLE, name: '林一' })
+    addWriter(WRITER)
+    // as an approved one is: public, and its writer's
+    seedPosts([
+      {
+        slug: 'chinese-post',
+        title: TITLE,
+        body: BODY,
+        publishedAt: '2026-12-20T04:00:00Z',
+        userId: WRITER,
+      },
+    ])
+    const english = async () => {
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+      const nav = page.getByRole('navigation', { name: 'Main', exact: true })
+      await expect(nav.getByRole('link', { name: 'Blog', exact: true })).toBeVisible()
+    }
+
+    await page.goto('/')
+    await english()
+    await expect(page.getByRole('link', { name: TITLE })).toBeVisible()
+    await expect(page.getByRole('main')).toContainText('林一')
+
+    await page.getByRole('link', { name: TITLE }).click()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(TITLE)
+    await english()
+    await expect(page.getByRole('main')).toContainText(BODY)
+    await expect(page.getByRole('main')).toContainText('林一')
+  })
+})
+
+// Waits for add-open-writing: a reader starts writing by themselves. Until then the two writers
+// are invited instead; replace addWriter with openWriting(true) and the button that starts writing.
 test.fixme('通过的文章所有人都看得到 / 从提交到公开：四个窗口', async ({ browser }) => {
   const TITLE = '示例：第一篇公开的投稿'
   seedAuthor({ userId: WRITER, handle: HANDLE, name: '林一' })
@@ -265,6 +303,7 @@ test.fixme('通过的文章所有人都看得到 / 从提交到公开：四个�
     await page.getByRole('link', { name: '林一' }).first().click()
     await expect(page.getByRole('link', { name: TITLE })).toBeVisible()
   }
+  expect(await (await nobody.request.get('/tags/示例标签/')).text()).toContain(TITLE)
   await other.goto('/write')
   await expect(other.getByRole('main')).not.toContainText(TITLE)
 })
