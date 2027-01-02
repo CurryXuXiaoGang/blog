@@ -696,9 +696,12 @@
  * The preview is the article as readers get it, but for what is pressed there: at every width it
  * is at least 44px both ways (post-authoring). The article page keeps its own sizes.
  */
-.preview article :is(nav, details):not([data-post-body] *) a {
+.preview [data-toc] a {
   display: inline-flex;
   align-items: center;
+}
+
+.preview [data-toc] :is(a, summary) {
   min-width: var(--space-12);
   min-height: var(--space-12);
 }

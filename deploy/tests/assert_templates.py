@@ -1643,7 +1643,10 @@ def test_review_reminder_on_submit():
     assert a['AlarmActions'] == [{'Ref': 'AlertTopicArn'}], a['AlarmActions']
     text = a['AlarmDescription']
     assert isinstance(text, str), '说明不能含引用：{}'.format(text)
-    assert '审核' in text and '不是网站故障' in text, text
+    # 规格给的原句：写明后台在哪里，但不带协议、参数和任何提交内容
+    assert text == ('有人提交了文章或资料，等你审核。这不是网站故障。请打开 blog.curryxu.com/write/admin 查看。'
+                    ' Someone submitted a post or a profile for your review. This is not an outage.'
+                    ' Open blog.curryxu.com/write/admin to see it.'), text
     assert not re.search(r'@|http|\d|\$\{|\{\{|[{}<>%]', text), '说明里有地址、数字或占位：' + text
 
 

@@ -12,7 +12,8 @@ export default function AdminEntry({ authUrl }: { authUrl: string }) {
   const api = useMemo(() => createAdminApi(authUrl), [authUrl])
   const { result } = useRead(useCallback(() => api.site(), [api]))
   const words = useI18n().lang === 'en' ? enEntry : zhEntry
-  const waiting = result?.ok ? result.data.pendingPosts : 0
+  // An API from before profiles were reviewed tells only of posts.
+  const waiting = result?.ok ? result.data.pendingPosts + (result.data.pendingProfiles ?? 0) : 0
   return (
     // A plain link: the admin pages come with response headers of their own.
     <a className={styles.button} href="/write/admin">

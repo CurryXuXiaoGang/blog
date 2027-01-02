@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.content.authors.models import AuthorProfile
 from app.content.review import service
 from app.core.quota import lock_quota
-from app.core.writers import AuthorAccount, lock_member
+from app.core.writers import AuthorAccount, lock_member, lock_stops, stop_writing
 from tests.integration.admin_client import (
     AUTHOR,
     SITE,
@@ -87,6 +87,29 @@ async def _return(
 
 def _code(response: httpx.Response) -> tuple[int, str]:
     return response.status_code, response.json()["code"]
+
+
+# -- the number on the admin pages --
+
+
+async def test_后台的栏目__概况的资料数和列表的总数一致(
+    site: _Site, db_session: AsyncSession
+) -> None:
+    async def counted() -> tuple[int, int]:
+        overview = await site.owner.get("/api/v1/admin/site")
+        listed = await site.owner.get(_LIST)
+        return overview.json()["pendingProfiles"], listed.json()["total"]
+
+    assert await counted() == (0, 0)
+    assert (await site.save(_NEW_NAME)).status_code == 200
+    # a writer who never published has nothing that waits on its own
+    never = await site.other.put(_PROFILE, json={"name": "乙二", "bio": ""})
+    assert never.status_code == 200, never.text
+    assert await counted() == (1, 1)
+    # taken off the list by hand: nobody could decide on it
+    await db_session.execute(delete(AuthorAccount).where(AuthorAccount.user_id == WRITER))
+    await db_session.commit()
+    assert await counted() == (0, 0)
 
 
 # -- the list --
@@ -380,6 +403,29 @@ async def test_审核时不露账号__别人读取与用错请求方法(
     assert await stored_rows(db_session) == before
 
 
+@pytest.mark.parametrize("decision", ["approve", "return"])
+@pytest.mark.parametrize(
+    "origin", ["https://evil.example", "null", None], ids=["别的网站", "null", "没有"]
+)
+async def test_审核时不露账号__来源不对时不能决定(
+    site: _Site, db_session: AsyncSession, decision: str, origin: str | None
+) -> None:
+    item = await _one_waiting(site)
+    stored = await _stored(db_session)
+    body = {"profileId": item["profileId"], "seen": item["seen"]}  # one that would be carried out
+    if decision == "return":
+        body["reason"] = _REASON
+    request = site.owner.build_request("POST", f"{_LIST}/{decision}", json=body)
+    del request.headers["origin"]
+    if origin is not None:
+        request.headers["origin"] = origin
+
+    response = await site.owner.send(request)
+
+    assert _code(response) == (403, "origin_not_allowed")
+    assert await _stored(db_session) == stored
+
+
 # -- mixed letters --
 
 
@@ -500,3 +546,34 @@ async def test_单独审笔名和简介__通过时等查重锁也只等那么久
 
     assert _code(refused) == (429, "profile_busy"), refused.text
     assert await stored_rows(db_session) == before
+
+
+# -- a stop of the writer (add-writer-controls D10) --
+
+
+@pytest.mark.parametrize("decide", [_approve, _return], ids=["approve", "return"])
+async def test_单独审笔名和简介__停写不挡站长处理(
+    site: _Site, db_session: AsyncSession, decide: Any
+) -> None:
+    item = await _one_waiting(site)
+    assert await stop_writing(db_session, WRITER, _NOW)
+    await db_session.commit()
+
+    assert (await decide(site, item)).is_success
+
+
+@pytest.mark.parametrize("decide", [_approve, _return], ids=["approve", "return"])
+async def test_单独审笔名和简介__正在停写时不久等(
+    site: _Site, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch, decide: Any
+) -> None:
+    monkeypatch.setattr(service, "LOCK_SECONDS", 0.3)
+    item = await _one_waiting(site)
+    # what a stop holds while it is under way
+    await lock_stops(db_session, WRITER, exclusive=True)
+
+    async with asyncio.timeout(3):
+        refused = await decide(site, item)
+
+    assert _code(refused) == (429, "profile_busy")
+    await db_session.rollback()
+    assert (await decide(site, item)).is_success

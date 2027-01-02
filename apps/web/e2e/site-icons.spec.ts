@@ -84,16 +84,17 @@ test.describe('要数据的页面', () => {
   })
 
   test('页面带站点图标 / 文章页与作者主页声明三个图标', async ({ request }) => {
-    // A writer without a published post has no author page, so the post is the writer's.
+    seedAuthor({ userId: 'icon-writer', handle: 'icon-writer', name: '另一位作者' })
+    // only a writer with a public post has a page others can open
     seedPosts([
+      { slug: 'a', title: '带图标的文章', publishedAt: '2026-12-20T04:00:00Z' },
       {
-        slug: 'a',
-        title: '带图标的文章',
-        publishedAt: '2026-12-20T04:00:00Z',
+        slug: 'theirs',
+        title: '另一位作者的文章',
+        publishedAt: '2026-12-19T04:00:00Z',
         userId: 'icon-writer',
       },
     ])
-    seedAuthor({ userId: 'icon-writer', handle: 'icon-writer', name: '另一位作者' })
 
     await expectPage(request, '/posts/a/', 200)
     await expectPage(request, '/authors/icon-writer/', 200)

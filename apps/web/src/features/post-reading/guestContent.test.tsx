@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { PostTag } from '@/features/post-listing'
 import type { PostDetail } from '@/lib/api-client'
 import { Article, renderMarkdown } from './index'
 
@@ -53,7 +54,7 @@ function post(overrides: Partial<PostDetail> = {}): PostDetail {
 }
 
 const pageHtml = async (overrides: Partial<PostDetail> = {}) =>
-  renderToStaticMarkup(await Article({ post: post(overrides) }))
+  renderToStaticMarkup(await Article({ Tag: PostTag, post: post(overrides) }))
 
 beforeEach(() => vi.stubEnv('PUBLIC_SITE_URL', 'https://blog.curryxu.com'))
 afterEach(() => vi.unstubAllEnvs())
@@ -61,7 +62,7 @@ afterEach(() => vi.unstubAllEnvs())
 describe('外部图片照常显示', () => {
   it('站长的文章不变：各种写法的整篇 HTML 与改动前逐字节相同', async () => {
     expect(await pageHtml()).toMatchInlineSnapshot(`
-      "<article><div class="_article_2e0a3e"><div class="_sheet_2e0a3e"><header class="_header_2e0a3e"><h1 class="_title_2e0a3e" lang="zh-CN">示例</h1><p class="_meta_2e0a3e">发布 <time dateTime="2026-12-20T04:00:00Z">2026-12-20</time> · 约 3 分钟读完</p></header><div class="_body_2e0a3e" data-post-body="true" lang="zh-CN"><p><img loading="lazy" src="https://example.com/a.png" alt="示例"/></p>
+      "<article><div class="_article_2e0a3e"><div class="_sheet_2e0a3e"><header class="_header_2e0a3e"><h1 class="_title_2e0a3e" lang="zh-CN">示例</h1><div class="_meta_2e0a3e"><span><span class="_srOnly_2e0a3e">发布 </span><time dateTime="2026-12-20T04:00:00Z">2026-12-20</time></span><span><svg class="_clock_2e0a3e" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3.2 2"></path></svg>约 3 分钟读完</span></div></header><div class="_body_2e0a3e" data-post-body="true" lang="zh-CN"><p><img loading="lazy" src="https://example.com/a.png" alt="示例"/></p>
       <p><img loading="lazy" width="1600" height="1200" src="/media/0123456789abcdef0123456789abcdef-1600x1200.jpg" alt="本站"/></p>
       <img loading="lazy" src="https://example.com/img.png" alt="手写"/>
       <p><picture><source/><img loading="lazy" src="https://example.com/p.png" alt="多种"/></picture></p>
@@ -268,6 +269,8 @@ describe('别人文章里的外部图片显示成链接', () => {
     page.innerHTML = await pageHtml({ author, guest: true })
 
     expect(page.querySelector('header')!.textContent).toContain('已注销的作者')
+    // The site's own icon beside the reading time, drawn in the page: it reads nothing.
+    page.querySelector('header svg[class*="clock"]')!.remove()
     expect(reads(page)).toEqual([])
     expect(page.innerHTML).toContain(`<a href="${IMAGE}" ${REL}>图片：示例</a>`)
   })

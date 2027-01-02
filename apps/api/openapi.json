@@ -1458,10 +1458,7 @@
           },
           "profiles": {
             "items": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
+              "$ref": "#/components/schemas/TodoProfile"
             },
             "title": "Profiles",
             "type": "array"
@@ -2240,6 +2237,46 @@
         "title": "PublicAuthor",
         "type": "object"
       },
+      "PublicAuthorDetail": {
+        "properties": {
+          "bio": {
+            "title": "Bio",
+            "type": "string"
+          },
+          "handle": {
+            "title": "Handle",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "postCount": {
+            "title": "Postcount",
+            "type": "integer"
+          },
+          "views": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views"
+          }
+        },
+        "required": [
+          "handle",
+          "name",
+          "bio",
+          "postCount",
+          "views"
+        ],
+        "title": "PublicAuthorDetail",
+        "type": "object"
+      },
       "ReactionRequest": {
         "additionalProperties": false,
         "description": "What the reader wants to be so; in a body, because addresses are logged.",
@@ -2399,6 +2436,21 @@
           "items"
         ],
         "title": "RelatedPosts",
+        "type": "object"
+      },
+      "ResumeWriterInput": {
+        "additionalProperties": false,
+        "properties": {
+          "stoppedAt": {
+            "format": "date-time",
+            "title": "Stoppedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stoppedAt"
+        ],
+        "title": "ResumeWriterInput",
         "type": "object"
       },
       "ReturnInput": {
@@ -2794,10 +2846,15 @@
           "pendingPosts": {
             "title": "Pendingposts",
             "type": "integer"
+          },
+          "pendingProfiles": {
+            "title": "Pendingprofiles",
+            "type": "integer"
           }
         },
         "required": [
-          "pendingPosts"
+          "pendingPosts",
+          "pendingProfiles"
         ],
         "title": "SiteOverview",
         "type": "object"
@@ -2902,6 +2959,131 @@
         "title": "SitePostPage",
         "type": "object"
       },
+      "SiteWriter": {
+        "description": "An account that has started writing, as its profile names it. Never by its account.\n\nOne who was stopped and has left has only the time of the stop to be known by: everything\nelse is None.",
+        "properties": {
+          "handle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handle"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "posts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posts"
+          },
+          "profileId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profileid"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "stoppedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stoppedat"
+          }
+        },
+        "required": [
+          "profileId",
+          "name",
+          "handle",
+          "since",
+          "posts",
+          "stoppedAt"
+        ],
+        "title": "SiteWriter",
+        "type": "object"
+      },
+      "SiteWriterPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SiteWriter"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "listed": {
+            "title": "Listed",
+            "type": "integer"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "pageSize": {
+            "title": "Pagesize",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total",
+          "listed",
+          "limit"
+        ],
+        "title": "SiteWriterPage",
+        "type": "object"
+      },
       "StartInput": {
         "additionalProperties": false,
         "description": "What is in the fields is judged by the service, which names the field that is wrong.",
@@ -2935,6 +3117,35 @@
           "agreed"
         ],
         "title": "StartInput",
+        "type": "object"
+      },
+      "StopWriterInput": {
+        "additionalProperties": false,
+        "properties": {
+          "profileId": {
+            "format": "uuid",
+            "title": "Profileid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "profileId"
+        ],
+        "title": "StopWriterInput",
+        "type": "object"
+      },
+      "Stopped": {
+        "properties": {
+          "stoppedAt": {
+            "format": "date-time",
+            "title": "Stoppedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stoppedAt"
+        ],
+        "title": "Stopped",
         "type": "object"
       },
       "TagCount": {
@@ -3023,6 +3234,31 @@
           "isUpdate"
         ],
         "title": "TodoPost",
+        "type": "object"
+      },
+      "TodoProfile": {
+        "description": "A new pen name or bio that waits for the site owner: no account id and no bio.",
+        "properties": {
+          "penName": {
+            "title": "Penname",
+            "type": "string"
+          },
+          "proposedPenName": {
+            "title": "Proposedpenname",
+            "type": "string"
+          },
+          "submittedAt": {
+            "format": "date-time",
+            "title": "Submittedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "penName",
+          "proposedPenName",
+          "submittedAt"
+        ],
+        "title": "TodoProfile",
         "type": "object"
       },
       "TopPost": {
@@ -6822,6 +7058,298 @@
         "summary": "Take Down Site Post"
       }
     },
+    "/api/v1/admin/site/writers": {
+      "get": {
+        "operationId": "list_site_writers",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteWriterPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List Site Writers"
+      }
+    },
+    "/api/v1/admin/site/writers/resume": {
+      "post": {
+        "operationId": "resume_site_writer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResumeWriterInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Resume Site Writer"
+      }
+    },
+    "/api/v1/admin/site/writers/stop": {
+      "post": {
+        "operationId": "stop_site_writer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopWriterInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stopped"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Stop Site Writer"
+      }
+    },
     "/api/v1/admin/tags": {
       "get": {
         "operationId": "list_admin_tags",
@@ -6957,7 +7485,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PublicAuthor"
+                  "$ref": "#/components/schemas/PublicAuthorDetail"
                 }
               }
             },

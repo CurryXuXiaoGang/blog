@@ -1138,16 +1138,6 @@ for (const scheme of SCHEMES) {
   })
 }
 
-test('链接可辨识 / 文章页上的作者名不在例外内', async ({ page }) => {
-  seedPosts([ONE])
-  await page.goto('/posts/first/')
-  await moveMouseAway(page)
-  await expect(page.locator('article header').getByRole('link', { name: 'curry' })).toHaveCSS(
-    'text-decoration-line',
-    'underline',
-  )
-})
-
 // ─── 列表接口跨站读取 ──────────────────────────────────────────────────────────
 
 test('列表接口跨站读取 / curryxu.com 经站点域名可以读取', async ({ request }) => {

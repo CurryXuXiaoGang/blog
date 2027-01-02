@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { PostTag } from '@/features/post-listing'
 import type { PostDetail } from '@/lib/api-client'
 import { Article, articleShareImage } from './index'
 import { renderMarkdown } from './renderMarkdown'
@@ -43,7 +44,7 @@ const post = (guest?: boolean) =>
   ({ title: '示例', bodyMarkdown: BODY, language: 'zh', author: null, guest }) as PostDetail
 
 const shows = async (guest?: boolean) => {
-  const html = renderToStaticMarkup(await Article({ post: post(guest) }))
+  const html = renderToStaticMarkup(await Article({ Tag: PostTag, post: post(guest) }))
   return {
     image: html.includes('<img'),
     link: html.includes('<a href="https://example.com/a.png"'),

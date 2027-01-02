@@ -771,6 +771,9 @@ describe('博客后台的接口', () => {
     await admin().takeDown(ID, '含他人电话')
     await admin().takeDown(ID)
     await admin().restore(ID)
+    await admin().writers(2)
+    await admin().stopWriter(ID)
+    await admin().resumeWriter('2027-01-05T06:03:22Z')
 
     const site = '/api/v1/admin/site'
     const reviews = '/api/v1/admin/reviews'
@@ -784,6 +787,9 @@ describe('博客后台的接口', () => {
       `POST ${site}/posts/${ID}/unpublish {"reason":"含他人电话"}`,
       `POST ${site}/posts/${ID}/unpublish {}`,
       `POST ${site}/posts/${ID}/restore`,
+      `GET ${site}/writers?page=2&page_size=10`,
+      `POST ${site}/writers/stop {"profileId":"${ID}"}`,
+      `POST ${site}/writers/resume {"stoppedAt":"2027-01-05T06:03:22Z"}`,
     ])
   })
 
@@ -792,11 +798,42 @@ describe('博客后台的接口', () => {
     [409, 'review_gone'],
     [429, 'writer_leaving'],
     [429, 'review_busy'],
+    [429, 'writer_busy'],
     [409, 'not_restorable'],
     [409, 'profile_changed'],
     [409, 'profile_missing'],
   ])('博客后台 / %i %s 认得出', async (status, code) => {
     answer([() => problem(status, code)])
     expect(await admin().approve(ID, 'seen')).toEqual({ ok: false, failure: { kind: code } })
+  })
+})
+
+describe('待审核里的资料', () => {
+  const PROFILES = '/api/v1/admin/profile-reviews'
+
+  it('在待审核里处理资料修改 / 资料编号只放请求正文，不进网址', async () => {
+    answer([() => json(200, {})])
+    await api.profileReviews(2, 50)
+    answer([() => new Response(null, { status: 204 })])
+    await api.approveProfile(ID, 'abc')
+    await api.returnProfile(ID, 'abc', '不能冒充别人')
+
+    const sent = await Promise.all(
+      requests.map(async (request) => {
+        const { pathname, search } = new URL(request.url)
+        const body = await request.clone().text()
+        return [`${request.method} ${pathname}${search}`, body && JSON.parse(body)]
+      }),
+    )
+    expect(sent).toEqual([
+      [`GET ${PROFILES}?page=2&page_size=50`, ''],
+      [`POST ${PROFILES}/approve`, { profileId: ID, seen: 'abc' }],
+      [`POST ${PROFILES}/return`, { profileId: ID, seen: 'abc', reason: '不能冒充别人' }],
+    ])
+  })
+
+  it('暂时处理不了 / 429 profile_busy 认得出', async () => {
+    answer([() => problem(429, 'profile_busy')])
+    expect(await api.approveProfile(ID, 'abc')).toEqual(failed({ kind: 'profile_busy' }))
   })
 })
