@@ -88,3 +88,18 @@ async def list_followed(
         .limit(limit)
     )
     return (await session.execute(statement)).all()
+
+
+async def list_all(session: AsyncSession, user_id: str) -> Sequence[Row[str, str, datetime]]:
+    """All of the reader's, last followed first, for the export."""
+    statement = (
+        select(AuthorProfile.name, AuthorProfile.handle, AuthorFollow.created_at)
+        .join(AuthorFollow, AuthorFollow.author_id == AuthorProfile.id)
+        .where(AuthorFollow.user_id == user_id)
+        .order_by(AuthorFollow.created_at.desc(), AuthorFollow.author_id.desc())
+    )
+    return (await session.execute(statement)).all()
+
+
+async def erase_follows(session: AsyncSession, user_id: str) -> None:
+    await session.execute(delete(AuthorFollow).where(AuthorFollow.user_id == user_id))

@@ -932,6 +932,30 @@
         "title": "ExportedFavorite",
         "type": "object"
       },
+      "ExportedFollow": {
+        "properties": {
+          "followedAt": {
+            "format": "date-time",
+            "title": "Followedat",
+            "type": "string"
+          },
+          "handle": {
+            "title": "Handle",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "handle",
+          "followedAt"
+        ],
+        "title": "ExportedFollow",
+        "type": "object"
+      },
       "ExportedLike": {
         "properties": {
           "likedAt": {
@@ -2122,6 +2146,13 @@
             "title": "Favorites",
             "type": "array"
           },
+          "follows": {
+            "items": {
+              "$ref": "#/components/schemas/ExportedFollow"
+            },
+            "title": "Follows",
+            "type": "array"
+          },
           "likes": {
             "items": {
               "$ref": "#/components/schemas/ExportedLike"
@@ -2150,6 +2181,7 @@
           "nickname",
           "likes",
           "favorites",
+          "follows",
           "comments",
           "reports",
           "blocked"

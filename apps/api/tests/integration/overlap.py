@@ -15,17 +15,20 @@ _LONGEST_SECONDS = 30
 
 
 async def overlapped(
-    session: AsyncSession, *requests: Awaitable[Any], table: str = "post_working_copies"
+    session: AsyncSession,
+    *requests: Awaitable[Any],
+    table: str = "post_working_copies",
+    mode: str = "SHARE",
 ) -> list[Any]:
     """Run the requests so that every one is under way before any of them can finish.
 
     Each starts once the one before it is waiting, so the first is ahead of the second. Requests
     that then wait for each other fail the test: the database ends only the circles of locks it
-    can see, not one that closes outside it.
+    can see, not one that closes outside it. `mode` is ACCESS EXCLUSIVE to hold plain reads too.
     """
     # plain reads and row locks pass this lock while updates of the table queue behind it,
     # so nothing commits until each request waits on the lock or on an earlier request
-    await session.execute(text(f"LOCK TABLE {table} IN SHARE MODE"))
+    await session.execute(text(f"LOCK TABLE {table} IN {mode} MODE"))
     waiting = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
     tasks: list[asyncio.Future[Any]] = []
     for request in requests:

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+import uuid
+from collections.abc import AsyncGenerator, Awaitable
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -11,6 +12,7 @@ from fastapi import FastAPI
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.follows.models import AuthorFollow
 from app.content.interactions.data_service import erase_reader
 from app.content.interactions.models import PostFavorite, PostLike
 from app.content.models import PostStatus
@@ -18,17 +20,20 @@ from app.core.readers import Reader, lock_account
 from app.core.readers.models import DeletedAccount
 from tests.integration.admin_client import build_app
 from tests.integration.overlap import overlapped
-from tests.integration.posts_factory import make_post
+from tests.integration.posts_factory import make_post, make_profile
 from tests.integration.reader_client import OTHER_READER, READER, reader_client, reader_token
 
 _T = datetime(2026, 1, 1, 8, 0, tzinfo=UTC)
 _EXPORT = "/api/v1/me/export"
+_AUTHOR_ID = "900000000655"
 _DATA = "/api/v1/me/data"
-_TABLES = ("readers", "post_likes", "post_favorites")
+_TABLES = ("readers", "post_likes", "post_favorites", "author_follows")
+_FOLLOWS = "/api/v1/me/follows"
 _NOTHING: dict[str, object] = {
     "nickname": None,
     "likes": [],
     "favorites": [],
+    "follows": [],
     "comments": [],
     "reports": [],
     "blocked": False,
@@ -57,7 +62,9 @@ async def reader(postgres_url: str, app: FastAPI) -> AsyncGenerator[httpx.AsyncC
 async def _keep(
     session: AsyncSession, *slugs: str, user_id: str = READER, blocked_at: datetime | None = None
 ) -> None:
-    """The account has a nickname, and likes and favorites these posts, each a minute later."""
+    """The account has a nickname and follows an author, and likes and favorites these posts,
+    each a minute later."""
+    session.add(AuthorFollow(user_id=user_id, author_id=await _author(session), created_at=_T))
     session.add(
         Reader(
             user_id=user_id,
@@ -77,6 +84,15 @@ async def _keep(
         session.add(PostLike(post_id=post_id, user_id=user_id, created_at=at))
         session.add(PostFavorite(post_id=post_id, user_id=user_id, created_at=at))
     await session.commit()
+
+
+async def _author(session: AsyncSession) -> uuid.UUID:
+    """The profile of 林一, made on first use."""
+    found = text("SELECT id FROM author_profiles WHERE handle = 'linyi'")
+    if (await session.execute(found)).first() is None:
+        await make_profile(session, "linyi", "林一", user_id=_AUTHOR_ID)
+    author_id: uuid.UUID = (await session.execute(found)).scalar_one()
+    return author_id
 
 
 async def _rows(session: AsyncSession, user_id: str = READER) -> dict[str, int]:
@@ -109,6 +125,7 @@ async def test_导出__只含本人(reader: httpx.AsyncClient, db_session: Async
         "nickname": "昵称9",
         "likes": [{"slug": "a", "title": "甲篇", "likedAt": "2026-01-01T08:00:00Z"}],
         "favorites": [{"slug": "a", "title": "甲篇", "favoritedAt": "2026-01-01T08:00:00Z"}],
+        "follows": [{"name": "林一", "handle": "linyi", "followedAt": "2026-01-01T08:00:00Z"}],
     }
     assert READER not in response.text and OTHER_READER not in response.text
 
@@ -218,7 +235,7 @@ async def test_禁止评论的读者删除后仍禁止(
     for _ in range(2):
         assert (await reader.delete(_DATA)).status_code == 204
 
-    assert await _rows(db_session) == {"readers": 1, "post_likes": 0, "post_favorites": 0}
+    assert await _rows(db_session) == {**dict.fromkeys(_TABLES, 0), "readers": 1}
     kept = (
         await db_session.execute(
             text(
@@ -229,6 +246,119 @@ async def test_禁止评论的读者删除后仍禁止(
     ).one()
     assert tuple(kept) == (_T, None, 0, False, True)
     assert (await reader.get(_EXPORT)).json() == {**_NOTHING, "blocked": True}
+
+
+async def test_导出自己的数据__含关注(
+    app: FastAPI, reader: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    # switched off: what was stored while it was on is still the reader's
+    assert app.state.settings.follows_on is False
+    await make_profile(db_session, "curry", "站长", user_id=None)
+    owner = await db_session.scalar(text("SELECT id FROM author_profiles WHERE handle = 'curry'"))
+    linyi = await _author(db_session)
+    db_session.add_all(
+        [
+            AuthorFollow(user_id=READER, author_id=linyi, created_at=_T),
+            AuthorFollow(user_id=READER, author_id=owner, created_at=_T + timedelta(days=1)),
+            AuthorFollow(user_id=OTHER_READER, author_id=linyi, created_at=_T + timedelta(days=2)),
+        ]
+    )
+    await db_session.commit()
+
+    response = await reader.get(_EXPORT)
+
+    # newest first; neither author has a published post, which the reader's record does not need
+    assert response.json() == {
+        **_NOTHING,
+        "follows": [
+            {"name": "站长", "handle": "curry", "followedAt": "2026-01-02T08:00:00Z"},
+            {"name": "林一", "handle": "linyi", "followedAt": "2026-01-01T08:00:00Z"},
+        ],
+    }
+    for account in (READER, OTHER_READER, _AUTHOR_ID):
+        assert account not in response.text
+
+
+async def test_删除自己的数据__含关注(
+    app: FastAPI, reader: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    assert app.state.settings.follows_on is False
+    await _keep(db_session)
+    await _keep(db_session, user_id=OTHER_READER)
+
+    for _ in range(2):
+        assert (await reader.delete(_DATA)).status_code == 204
+
+    assert await _rows(db_session) == dict.fromkeys(_TABLES, 0)
+    assert await _rows(db_session, OTHER_READER) == {
+        **dict.fromkeys(_TABLES, 0),
+        "readers": 1,
+        "author_follows": 1,
+    }
+    assert (await reader.get(_EXPORT)).json() == _NOTHING
+
+
+async def _followable_author(session: AsyncSession) -> None:
+    await _author(session)
+    await make_post(session, "by-linyi", published_at=_T, user_id=_AUTHOR_ID)
+
+
+def _following_app(postgres_url: str) -> FastAPI:
+    app = build_app(postgres_url, author_profiles_enabled=True, author_follows_enabled=True)
+    app.state.clock = lambda: _T
+    return app
+
+
+def _follow(client: httpx.AsyncClient) -> Awaitable[httpx.Response]:
+    return client.put(_FOLLOWS, json={"handle": "linyi", "following": True})
+
+
+@pytest.mark.parametrize("follow_first", [True, False], ids=["关注在前", "导出在前"])
+async def test_导出自己的数据__与关注同时到(
+    postgres_url: str, db_session: AsyncSession, follow_first: bool
+) -> None:
+    await _followable_author(db_session)
+    async with reader_client(postgres_url, app=_following_app(postgres_url)) as client:
+        follow, export = _follow(client), client.get(_EXPORT)
+        responses = await overlapped(
+            db_session,
+            *((follow, export) if follow_first else (export, follow)),
+            table="author_follows",
+            # the export only reads
+            mode="ACCESS EXCLUSIVE",
+        )
+
+    followed, exported = responses if follow_first else reversed(responses)
+    assert (followed.status_code, exported.status_code) == (200, 200), exported.text
+    assert [item["handle"] for item in exported.json()["follows"]] in ([], ["linyi"])
+    assert (await _rows(db_session))["author_follows"] == 1
+
+
+@pytest.mark.parametrize("follow_first", [True, False], ids=["关注在前", "删除在前"])
+async def test_删除自己的数据__与关注同时到(
+    postgres_url: str, db_session: AsyncSession, follow_first: bool
+) -> None:
+    await _followable_author(db_session)
+    # a reader already, whose row the erasure removes
+    db_session.add(Reader(user_id=READER))
+    await db_session.commit()
+
+    async with reader_client(postgres_url, app=_following_app(postgres_url)) as client:
+        follow, erase = _follow(client), client.delete(_DATA)
+        responses = await overlapped(
+            db_session,
+            *((follow, erase) if follow_first else (erase, follow)),
+            table="author_follows",
+        )
+
+    assert [r.status_code for r in responses] == ([200, 204] if follow_first else [204, 200])
+    # one after the other: either all of it went, or the follow came after and has its reader
+    kept = 0 if follow_first else 1
+    assert await _rows(db_session) == {
+        **dict.fromkeys(_TABLES, 0),
+        "readers": kept,
+        "author_follows": kept,
+    }
 
 
 async def test_清除读者__注销时连禁止记录也删_可重复且不自己提交(

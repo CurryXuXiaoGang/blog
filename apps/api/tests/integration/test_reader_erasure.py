@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.follows.models import AuthorFollow
 from app.content.interactions import cleanup
 from app.content.interactions.models import PostFavorite, PostLike
 from app.core.readers import Reader, lock_account
@@ -23,15 +24,16 @@ from app.core.readers.repositories import purge_deleted_accounts
 from tests.auth_keys import make_keypair, sign
 from tests.integration.admin_client import KEY, build_app
 from tests.integration.overlap import overlapped
-from tests.integration.posts_factory import make_post
+from tests.integration.posts_factory import make_post, make_profile
 from tests.integration.reader_client import OTHER_READER, READER, reader_client, reader_token
 
 _T = datetime(2026, 1, 1, 8, 0, tzinfo=UTC)
 _NOTICES = "/api/v1/internal/account-events"
 _LIKE = "/api/v1/me/posts/a/like"
-_TABLES = ("readers", "post_likes", "post_favorites", "deleted_accounts")
-_KEPT = {"readers": 1, "post_likes": 1, "post_favorites": 1, "deleted_accounts": 0}
-_ERASED = {"readers": 0, "post_likes": 0, "post_favorites": 0, "deleted_accounts": 1}
+_TABLES = ("readers", "post_likes", "post_favorites", "author_follows", "deleted_accounts")
+_KEPT = {**dict.fromkeys(_TABLES, 1), "deleted_accounts": 0}
+_ERASED = {**dict.fromkeys(_TABLES, 0), "deleted_accounts": 1}
+_AUTHOR_ID = "900000000655"
 _OTHER_KEY, _ = make_keypair("admin")
 
 
@@ -74,12 +76,16 @@ async def client(postgres_url: str, app: FastAPI) -> AsyncGenerator[httpx.AsyncC
 
 
 async def _keep(session: AsyncSession, *user_ids: str, blocked_at: datetime | None = None) -> None:
-    """Post "a", which each of the accounts likes and has as a favorite."""
-    post = await make_post(session, "a", published_at=_T)
+    """Post "a", which each of the accounts likes and has as a favorite, by an author each of
+    them follows."""
+    await make_profile(session, "linyi", "林一", user_id=_AUTHOR_ID)
+    author = await session.scalar(text("SELECT id FROM author_profiles WHERE handle = 'linyi'"))
+    post = await make_post(session, "a", published_at=_T, user_id=_AUTHOR_ID)
     for user_id in user_ids:
         session.add(Reader(user_id=user_id, nickname="昵称", blocked_at=blocked_at))
         session.add(PostLike(post_id=post.id, user_id=user_id))
         session.add(PostFavorite(post_id=post.id, user_id=user_id))
+        session.add(AuthorFollow(user_id=user_id, author_id=author))
     await session.commit()
 
 
@@ -183,6 +189,39 @@ async def test_重复通知__同时到达(client: httpx.AsyncClient, db_session:
     assert await _rows(db_session) == _ERASED
 
 
+async def test_账号注销后清除数据__含关注(postgres_url: str, db_session: AsyncSession) -> None:
+    await _keep(db_session, READER, OTHER_READER)
+    # switched off: the erasure does not ask
+    app = build_app(postgres_url)
+    assert app.state.settings.follows_on is False
+
+    async with reader_client(postgres_url, app=app) as client:
+        for _ in range(2):
+            assert (await client.post(_NOTICES, headers=_notice())).status_code == 204
+
+    assert await _rows(db_session) == _ERASED
+    assert await _rows(db_session, OTHER_READER) == _KEPT
+
+
+@pytest.mark.parametrize("follow_first", [True, False], ids=["关注在前", "注销在前"])
+async def test_账号注销后清除数据__与关注同时到_不留数据(
+    client: httpx.AsyncClient, db_session: AsyncSession, follow_first: bool
+) -> None:
+    await make_profile(db_session, "linyi", "林一", user_id=_AUTHOR_ID)
+    await make_post(db_session, "a", published_at=_T, user_id=_AUTHOR_ID)
+    follow = client.put("/api/v1/me/follows", json={"handle": "linyi", "following": True})
+    notice = client.post(_NOTICES, headers=_notice())
+
+    responses = await overlapped(
+        db_session,
+        *((follow, notice) if follow_first else (notice, follow)),
+        table="author_follows",
+    )
+
+    assert [r.status_code for r in responses] == ([200, 204] if follow_first else [204, 401])
+    assert await _rows(db_session) == _ERASED
+
+
 @pytest.mark.parametrize("like_first", [True, False])
 async def test_收到通知__与进行中的点赞同时_不留数据(
     client: httpx.AsyncClient, db_session: AsyncSession, like_first: bool
@@ -256,6 +295,7 @@ async def test_旧凭据再写入__401(
     ]
     assert {"get", "put", "post", "delete"} == {method for method, _ in calls}
     assert len(calls) >= 8
+    assert {("put", "/api/v1/me/follows"), ("post", "/api/v1/me/follows/state")} <= set(calls)
     old = {"Cookie": f"cx_access={reader_token(nickname='昵称', nickname_rev=9)}"}
     # the token is good until the notice comes
     assert (await client.get("/api/v1/me/favorites", headers=old)).status_code == 200

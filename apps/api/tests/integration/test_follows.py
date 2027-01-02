@@ -683,3 +683,22 @@ async def test_喜欢__公开接口给出开没开(
     assert (listed["following"], nobody["following"]) == (on, on)
     assert (linyi["followable"], drafter["followable"]) == (on, False)
     assert all("followable" not in author for author in every)
+
+
+async def test_关注默认关闭__打开后又关上(
+    postgres_url: str, db_session: AsyncSession, authors: dict[str, Post]
+) -> None:
+    async with reader_client(postgres_url, app=_app(postgres_url)) as on:
+        for handle in ("curry", "linyi"):
+            assert (await _follow(on, handle)).status_code == 200
+
+    off = build_app(postgres_url)
+    assert off.state.settings.follows_on is False
+    async with reader_client(postgres_url, app=off) as client:
+        assert (await client.get(_FOLLOWS)).status_code == 404
+        exported = (await client.get("/api/v1/me/export")).json()
+        assert sorted(item["handle"] for item in exported["follows"]) == ["curry", "linyi"]
+
+        assert (await client.delete("/api/v1/me/data")).status_code == 204
+
+    assert await _rows(db_session) == 0

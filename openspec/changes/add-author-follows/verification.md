@@ -36,6 +36,39 @@ PostgreSQL 16.16 容器。200 位作者（含账号编号为空的站长）、50
 - 同一天稍早不带对照的一轮：第 1 页 2.8 到 20.5，总数 3.1 到 8.9，负载 28.36 → 26.97。
 - 结论：都低于 100 毫秒。
 
+### Task 4：导出、删除、注销与作者离开（2027-01-02，在 `e6321de9` 加本任务改动上）
+
+先失败（改生产代码前，新测试已写好）：`uv run pytest tests/integration/` 的 `test_follows`、`test_reader_data`、`test_reader_erasure`、`test_author_leave`、`test_credential_privacy`、`test_author_and_reader`：21 failed、196 passed。作者离开的用例当时就通过（级联与 `FOR KEY SHARE` 来自前面的任务），它们能不能失败看下面的去锁记录。
+
+#### 去掉锁以后确实失败
+
+改的都是 `apps/api/app/content/follows/service.py` 的 `set_following`。命令是 `uv run pytest tests/integration/test_reader_data.py tests/integration/test_reader_erasure.py tests/integration/test_author_leave.py -k 与关注同时到`（共 12 个用例）。
+
+| 去掉的东西 | 结果 | 失败的用例 |
+|---|---|---|
+| `await begin_write(session, identity.sub)` | 4 failed、8 passed | 删除自己的数据两个顺序（关注记录没删掉；删除在前时留下了没有读者行的关注记录）、账号注销两个顺序（注销后留下关注记录；注销在前时关注得 200 而不是 401） |
+| `FOR KEY SHARE`（`lock=True` 改为 `lock=False`） | 5 failed、7 passed | 作者离开：删除、保留匿名的两个顺序，以及「离开在前-注销」；都是关注接口 500，`ForeignKeyViolation`（`fk_author_follows_author_id_author_profiles`） |
+| 同上，单跑 `test_作者离开以后__关注进行中账号注销` | 1 failed | 500，同一个 `ForeignKeyViolation` |
+
+测不出失败的组合，以及原因：
+
+- 导出与关注（两个顺序）：导出只读，两把锁去掉哪一把它都通过。这两个用例只证明并发时两边都不是 500。
+- 「关注在前-注销（作者账号）」这个用表锁的用例：去掉 `FOR KEY SHARE` 仍通过。注销通知先删该账号自己的关注记录，在资料删掉之前就排在同一把表锁后面，关注提交后资料才删。所以另加了 `test_作者离开以后__关注进行中账号注销`：用读者自己那一行的行锁停住关注，通知就能走到删资料那一步。
+- 作者离开与 `begin_write`：关注者和作者是两个账号，账号锁不相干。读者的删除、注销与 `FOR KEY SHARE`：资料行不会被删。
+
+两处改动都已还原：`git diff --exit-code -- apps/api/app/content/follows/service.py` 无输出。
+
+#### 通过
+
+| 命令 | 结果 |
+|---|---|
+| `uv run pytest` 的 `test_follows`、`test_reader_data`、`test_reader_erasure`、`test_author_leave`、`test_credential_privacy`、`test_author_and_reader`、`test_account_events` | 249 passed |
+| `uv run pytest tests/unit` | 977 passed |
+| `uv run ruff check`、`ruff format --check`、`uv run mypy .` | 通过（253 个文件） |
+| `apps/web`：`tsc --noEmit`，`e2e/reader-data.spec.ts` 的 eslint 与 prettier | 通过 |
+
+- 未跑：`e2e/reader-data.spec.ts`（只改了导出的期望值，加 `follows: []`）。
+
 ## OpenSpec Verify
 
 ## Baseline Compliance

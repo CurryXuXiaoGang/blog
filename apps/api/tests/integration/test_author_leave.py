@@ -18,7 +18,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from moto import mock_aws
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.admin_schemas import CreateInput
@@ -26,11 +26,14 @@ from app.content.admin_service import AdminService
 from app.content.author_data import repositories, service
 from app.content.author_data.models import RetiredHandle
 from app.content.authors.models import AuthorProfile
+from app.content.follows.models import AuthorFollow
 from app.content.interactions.models import PostViewCount
 from app.content.media.models import Media
 from app.content.models import Post, PostWorkingCopy
 from app.core.errors import ForbiddenError
+from app.core.readers import Reader
 from app.core.storage import StorageUnavailable
+from app.core.writers.models import AuthorAccount
 from tests.auth_keys import sign
 from tests.image_samples import png
 from tests.integration.admin_client import (
@@ -63,7 +66,8 @@ from tests.integration.author_content import (
     working_copy,
 )
 from tests.integration.overlap import overlapped
-from tests.integration.posts_factory import make_post
+from tests.integration.posts_factory import make_post, make_profile
+from tests.integration.reader_client import OTHER_READER, reader_token
 
 ENDPOINT = "http://s3.invalid"
 BUCKET = "curryxu-media-test"
@@ -1288,3 +1292,153 @@ async def test_匿名文章的署名__站点地图里没有离开者的主页(
     assert page not in after
     assert (post in after) is keep
     assert list(feed.values()) == (["已注销的作者"] if keep else [])
+
+
+# -- the follows of an author who goes (author-follows, design D1 and D15) --
+
+_FOLLOWS = "/api/v1/me/follows"
+# WRITER is the author here, so the reader who follows is another account
+_FOLLOWER = {"Cookie": f"cx_access={reader_token(OTHER_READER)}"}
+_GOING = ["delete", "keep", "notice"]
+_GOING_IDS = ["删除", "保留匿名", "注销"]
+
+
+def _following_app(postgres_url: str) -> FastAPI:
+    return build_app(postgres_url, author_profiles_enabled=True, author_follows_enabled=True)
+
+
+async def _follow(client: httpx.AsyncClient, handle: str = "linyi") -> httpx.Response:
+    body = {"handle": handle, "following": True}
+    return await client.put(_FOLLOWS, json=body, headers=_FOLLOWER)
+
+
+def _go(client: httpx.AsyncClient, how: str) -> Awaitable[httpx.Response]:
+    """The writer leaves, or the login service says the writer's account was deleted."""
+    if how == "notice":
+        return _notify_deleted(client)
+    return client.post(_LEAVE, json=_KEEP if how == "keep" else _DELETE_ALL)
+
+
+async def _follows_stored(session: AsyncSession) -> int:
+    await session.rollback()
+    count = await session.scalar(select(func.count()).select_from(AuthorFollow))
+    await session.rollback()
+    return count or 0
+
+
+@pytest.mark.parametrize("how", _GOING, ids=_GOING_IDS)
+async def test_作者离开以后__删除_保留匿名_注销(
+    postgres_url: str, db_session: AsyncSession, how: str
+) -> None:
+    await seed_writer(db_session)
+    await make_post(db_session, "hello", published_at=AT, user_id=WRITER)
+    app = _following_app(postgres_url)
+
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        assert (await _follow(writer)).status_code == 200
+
+        assert (await _go(writer, how)).status_code == 204
+
+        assert await _follows_stored(db_session) == 0
+        feed = (await writer.get(f"{_FOLLOWS}/posts", headers=_FOLLOWER)).json()
+        assert (feed["items"], feed["followed"]) == ([], 0)
+        if how == "keep":
+            assert (await writer.get("/api/v1/posts/hello")).json()["author"] == _FORMER
+
+        # joining again: the old address stays taken, and the new page is followed by nobody
+        if how != "notice":
+            await add_writer(db_session, WRITER)
+            await make_profile(db_session, "linyi-again", "林一", user_id=WRITER)
+            await make_post(db_session, "again", published_at=AT, user_id=WRITER)
+            state = await writer.post(
+                f"{_FOLLOWS}/state", json={"handle": "linyi-again"}, headers=_FOLLOWER
+            )
+            assert state.json() == {"following": False, "self": False}
+
+
+async def test_作者离开以后__改笔名与停写(postgres_url: str, db_session: AsyncSession) -> None:
+    await seed_writer(db_session)
+    await make_post(db_session, "hello", published_at=AT, user_id=WRITER)
+    app = _following_app(postgres_url)
+
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        assert (await _follow(writer)).status_code == 200
+        renamed = await writer.put(f"{_ADMIN}/profile", json={"name": "林二", "bio": ""})
+        assert renamed.status_code == 200, renamed.text
+        # taken off the list of writers
+        await db_session.execute(delete(AuthorAccount).where(AuthorAccount.user_id == WRITER))
+        await db_session.commit()
+
+        listed = (await writer.get(_FOLLOWS, headers=_FOLLOWER)).json()["items"]
+
+    assert [(item["handle"], item["name"]) for item in listed] == [("linyi", "林二")]
+    assert await _follows_stored(db_session) == 1
+
+
+@pytest.mark.parametrize("how", _GOING, ids=_GOING_IDS)
+@pytest.mark.parametrize("follow_first", [True, False], ids=["关注在前", "离开在前"])
+async def test_作者离开以后__退出与关注同时到(
+    postgres_url: str, db_session: AsyncSession, follow_first: bool, how: str
+) -> None:
+    await seed_writer(db_session)
+    await make_post(db_session, "hello", published_at=AT, user_id=WRITER)
+    app = _following_app(postgres_url)
+    # the notice erases the writer's own follows before anything else, and would be held there
+    # with the profile still in place; the list of writers is its last statement
+    held = "authors" if how == "notice" and not follow_first else "author_follows"
+
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        follow, going = _follow(writer), _go(writer, how)
+        responses = await overlapped(
+            db_session, *((follow, going) if follow_first else (going, follow)), table=held
+        )
+
+    followed, left = responses if follow_first else reversed(responses)
+    assert (followed.status_code, left.status_code) == (200 if follow_first else 404, 204), (
+        followed.text
+    )
+    assert await _follows_stored(db_session) == 0
+
+
+async def test_作者离开以后__关注进行中账号注销(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    """The case `overlapped` cannot make: a table lock stops the notice at its first write, before
+    it reaches the profile. Here the follow is held on the follower's own row instead."""
+    await seed_writer(db_session)
+    await make_post(db_session, "hello", published_at=AT, user_id=WRITER)
+    db_session.add(Reader(user_id=OTHER_READER))
+    await db_session.commit()
+    app = _following_app(postgres_url)
+    # a later nickname, so that following has to update the row
+    renamed = reader_token(OTHER_READER, nickname="新", nickname_rev=9)
+    waiting = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
+
+    async def waits(requests: int, unless_done: asyncio.Task[Any] | None = None) -> None:
+        for _ in range(1000):  # about ten seconds
+            if unless_done and unless_done.done():
+                return
+            if (await db_session.execute(waiting)).scalar_one() == requests:
+                return
+            await asyncio.sleep(0.01)
+        pytest.fail("the requests never waited together")
+
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        await db_session.execute(text("SELECT 1 FROM readers FOR UPDATE"))
+        follow = asyncio.create_task(
+            writer.put(
+                _FOLLOWS,
+                json={"handle": "linyi", "following": True},
+                headers={"Cookie": f"cx_access={renamed}"},
+            )
+        )
+        await waits(1)
+        notice = asyncio.create_task(_notify_deleted(writer))
+        # until the notice waits for the follow too, or has not waited for it at all
+        await waits(2, unless_done=notice)
+        await db_session.commit()
+        async with asyncio.timeout(30):
+            followed, notified = await asyncio.gather(follow, notice)
+
+    assert (followed.status_code, notified.status_code) == (200, 204), followed.text
+    assert await _follows_stored(db_session) == 0

@@ -30,7 +30,7 @@ from tests.integration.admin_client import (
     publish_as_owner_approved,
     token,
 )
-from tests.integration.posts_factory import make_post
+from tests.integration.posts_factory import make_post, make_profile
 from tests.integration.reader_client import OTHER_READER, PROBE, READER, probe_app, reader_token
 from tests.service_logs import served
 
@@ -355,4 +355,26 @@ async def test_受邀作者的编号只在归属与名单里__也点赞收藏时
         "readers.user_id",
         "post_likes.user_id",
         "post_favorites.user_id",
+    }
+
+
+async def test_受邀作者的编号只在归属与名单里__关注时另在关注记录里(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    await make_profile(db_session, "curry", "站长", user_id=None)
+    await make_post(db_session, "owners", published_at=datetime(2026, 1, 1, tzinfo=UTC))
+    used = token(sub=WRITER)
+
+    app = build_app(postgres_url, author_profiles_enabled=True, author_follows_enabled=True)
+    async with admin_client(postgres_url, app=app, cookie=used) as client:
+        followed = await client.put(
+            "/api/v1/me/follows", json={"handle": "curry", "following": True}
+        )
+
+    assert followed.status_code == 200, followed.text
+    assert await _columns_holding(db_session, WRITER, used) == {
+        "authors.user_id",
+        "readers.user_id",
+        "author_follows.user_id",
     }

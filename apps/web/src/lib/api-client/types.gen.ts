@@ -556,6 +556,24 @@ export type ExportedFavorite = {
 };
 
 /**
+ * ExportedFollow
+ */
+export type ExportedFollow = {
+    /**
+     * Followedat
+     */
+    followedAt: string;
+    /**
+     * Handle
+     */
+    handle: string;
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
  * ExportedLike
  */
 export type ExportedLike = {
@@ -1318,6 +1336,10 @@ export type ReaderExport = {
      * Favorites
      */
     favorites: Array<ExportedFavorite>;
+    /**
+     * Follows
+     */
+    follows: Array<ExportedFollow>;
     /**
      * Likes
      */

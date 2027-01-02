@@ -72,6 +72,7 @@ test('导出：下载的文件含本人的记录，下线的文章没有标题�
       { slug: null, title: null, favoritedAt: time },
       { slug: 'p1', title: '示例：p1', favoritedAt: time },
     ],
+    follows: [],
     comments: [],
     reports: [],
     blocked: false,
