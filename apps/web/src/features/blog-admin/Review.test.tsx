@@ -553,7 +553,7 @@ describe('审核页写明会一起公开的资料', () => {
     expect(screen.queryByText('已通过并发布。')).toBeNull()
     view.switchTo('en')
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'The writer has just changed their profile. Please look at it again before you decide.',
+      'The author has just changed their profile. Please look at it again before you decide.',
     )
     view.switchTo('zh')
     await approveIt()

@@ -742,9 +742,17 @@ export type MyData = {
      */
     isOwner: boolean;
     /**
+     * Openwriting
+     */
+    openWriting: boolean;
+    /**
      * Retryafterseconds
      */
     retryAfterSeconds: number;
+    /**
+     * Stoppedat
+     */
+    stoppedAt: string | null;
 };
 
 /**

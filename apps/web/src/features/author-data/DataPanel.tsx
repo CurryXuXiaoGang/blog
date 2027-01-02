@@ -178,10 +178,16 @@ const NO_LONGER_A_WRITER = new Set<AdminFailure['kind']>([
 function LeaveSection({
   api,
   authUrl,
+  stopped,
+  openWriting,
   onLeft,
 }: {
   api: AdminApi
   authUrl: string
+  /** Whether the site owner has stopped this account, which leaving does not undo. */
+  stopped: boolean
+  /** Whether writing can be started now. */
+  openWriting: boolean
   onLeft(): void
 }) {
   const t = useWriteText()
@@ -256,12 +262,15 @@ function LeaveSection({
     )
   }
 
+  // a stop says more than the switch: it holds whether writing is open or not
+  const intro = stopped ? 'leaveIntroStopped' : openWriting ? 'leaveIntro' : 'leaveIntroClosed'
+
   return (
     <section className={`${styles.card} ${styles.notice}`} aria-labelledby="leave">
       <h2 id="leave" className={styles.noticeTitle}>
         {t('leaveTitle')}
       </h2>
-      <p className={styles.text}>{t('leaveIntro')}</p>
+      <p className={styles.text}>{t(intro)}</p>
       <form className={styles.fields} onSubmit={submit}>
         <fieldset className={`${styles.language} ${styles.fields}`} disabled={sending}>
           <legend className={styles.label}>{t('leaveWhat')}</legend>
@@ -404,7 +413,15 @@ export default function DataPanel({
             spent={data.downloadSpent}
             refused={refusedDownload(refused)}
           />
-          {!data.isOwner && <LeaveSection api={api} authUrl={authUrl} onLeft={done} />}
+          {!data.isOwner && (
+            <LeaveSection
+              api={api}
+              authUrl={authUrl}
+              stopped={data.stoppedAt !== null}
+              openWriting={data.openWriting}
+              onLeft={done}
+            />
+          )}
         </div>
       )}
     </div>

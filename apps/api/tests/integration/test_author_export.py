@@ -248,6 +248,8 @@ async def test_导出自己的内容__导出内容_站长只有归属为空的(
         "retryAfterSeconds": 0,
         "imagesAvailable": True,
         "downloadSpent": False,
+        "stoppedAt": None,
+        "openWriting": True,
     }
     assert set(files) == {
         "posts/curry-live.md",
@@ -456,8 +458,33 @@ async def test_导出自己的内容__导出内容_没有内容时只含资料(w
         "retryAfterSeconds": 0,
         "imagesAvailable": True,
         "downloadSpent": False,
+        "stoppedAt": None,
+        "openWriting": True,
     }
     assert set(await _download(writer)) == {"profile.json"}
+
+
+@pytest.mark.parametrize("stopped", [False, True], ids=["没停写", "停写"])
+@pytest.mark.parametrize("open_writing", [True, False], ids=["开着", "关着"])
+async def test_退出页写清楚后果__我的数据给出停写时间与写作是否开放(
+    app: FastAPI,
+    writer: httpx.AsyncClient,
+    db_session: AsyncSession,
+    open_writing: bool,
+    stopped: bool,
+) -> None:
+    if stopped:
+        db_session.add(WritingStop(user_id=WRITER, stopped_at=datetime(2026, 12, 1, 2, tzinfo=UTC)))
+        await db_session.commit()
+    app.state.settings.open_writing_enabled = open_writing
+
+    status = (await writer.get(_STATUS)).json()
+
+    assert status["openWriting"] is open_writing
+    if stopped:
+        assert datetime.fromisoformat(status["stoppedAt"]) == datetime(2026, 12, 1, 2, tzinfo=UTC)
+    else:
+        assert status["stoppedAt"] is None
 
 
 async def test_导出自己的内容__超过次数与未登录(app: FastAPI, writer: httpx.AsyncClient) -> None:
@@ -519,6 +546,8 @@ async def test_导出自己的内容__图片存储故障(
             "retryAfterSeconds": 0,
             "imagesAvailable": False,
             "downloadSpent": False,
+            "stoppedAt": None,
+            "openWriting": True,
         }
     if failure == "对象缺失":
         bucket.put_object(Bucket=BUCKET, Key=_key(image), Body=original)

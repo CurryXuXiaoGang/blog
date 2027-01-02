@@ -27,7 +27,7 @@ from app.core.errors import (
 from app.core.quota import ByteBudget, day_start
 from app.core.readers import begin_write, lock_account
 from app.core.storage import ObjectStorage, StorageUnavailable
-from app.core.writers import KEPT_OWNER, REMOVED_OWNER, forget_stop, lock_member
+from app.core.writers import KEPT_OWNER, REMOVED_OWNER, find_writer, forget_stop, lock_member
 
 logger = logging.getLogger(__name__)
 
@@ -141,9 +141,13 @@ async def my_data(
     counts: ExportCounts,
     now: datetime,
     owner_id: str | None,
+    *,
+    open_writing: bool,
 ) -> MyData:
     """What the page asks before it offers the download, which the browser opens by itself."""
     _refuse_marker(owner_id)
+    # the site owner is never stopped, and has no account id to ask by
+    stopped_at = None if owner_id is None else (await find_writer(session, owner_id)).stopped_at
     key = _export_key(owner_id)
     wait = counts.wait(key, now)
     spent = False
@@ -170,6 +174,8 @@ async def my_data(
         retry_after_seconds=wait,
         images_available=available,
         download_spent=spent,
+        stopped_at=stopped_at,
+        open_writing=open_writing,
     )
 
 

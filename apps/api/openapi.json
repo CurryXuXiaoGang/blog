@@ -1194,16 +1194,34 @@
             "title": "Isowner",
             "type": "boolean"
           },
+          "openWriting": {
+            "title": "Openwriting",
+            "type": "boolean"
+          },
           "retryAfterSeconds": {
             "title": "Retryafterseconds",
             "type": "integer"
+          },
+          "stoppedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stoppedat"
           }
         },
         "required": [
           "isOwner",
           "retryAfterSeconds",
           "imagesAvailable",
-          "downloadSpent"
+          "downloadSpent",
+          "stoppedAt",
+          "openWriting"
         ],
         "title": "MyData",
         "type": "object"

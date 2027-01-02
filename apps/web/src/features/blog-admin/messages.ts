@@ -162,10 +162,10 @@ export const en: Record<AdminKey, string> = {
   mixedScripts:
     'This pen name mixes letters from more than one alphabet. Letters that look the same may not be.',
   profileChanged:
-    'The writer has just changed their profile. Please look at it again before you decide.',
+    'The author has just changed their profile. Please look at it again before you decide.',
   profileMissing: 'This author hasn’t set a pen name yet. You can approve this once they have.',
   nameTaken:
-    'Someone else already uses this pen name, so it wasn’t published. You can return it and ask the writer for another one.',
+    'Someone else already uses this pen name, so it wasn’t published. You can return it and ask the author for another one.',
   cancel: 'Cancel',
   giveBackTitle: 'Return this post?',
   giveBackExplained:

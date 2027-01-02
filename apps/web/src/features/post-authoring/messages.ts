@@ -349,14 +349,18 @@ export const zh = {
   downloadSpent: '这一份导出已被请求 30 次，不能再下载；24 小时内的 3 次也用完了',
   checkAgain: '重新查看',
   leaveTitle: '退出写作',
-  leaveIntro: '退出后你不再是这个博客的作者。需要留一份内容的话，请先下载。',
+  leaveIntro: '退出后，要重新点「开始写作」才能再写。需要留一份内容的话，请先下载。',
+  leaveIntroClosed:
+    '写作现在暂时关闭。退出后，要等重新开放、再点「开始写作」才能再写。需要留一份内容的话，请先下载。',
+  leaveIntroStopped:
+    '你的写作已被站长停掉，退出后也不能重新开始。退出后我们会留下你的账号编号和停写时间，防止重新开始；恢复写作或注销账号时删除。需要留一份内容的话，请先下载。',
   leaveWhat: '已写的内容怎么处理',
   leaveDelete: '删除全部内容',
   leaveDeleteHint:
-    '文章马上不再公开，内容清空。图片移入回收区，30 天后删除。用过的文章地址和主页地址不再分配给别人。笔名和简介删除。',
+    '文章马上不再公开，内容清空，等待审核和没通过的内容一起删除。图片移入回收区，30 天后删除。笔名和简介删除。用过的文章地址不再分配给别人；有文章公开过的，主页地址也不再分配给别人。',
   leaveKeep: '保留已发布文章，署名改为已注销的作者',
   leaveKeepHint:
-    '保留的文章会一直公开，你以后不能再修改、下线或删除它们，即使重新成为作者也不行。保留的是原文，正文里写到的姓名等信息也会留着。草稿、已下线文章、还没更新到线上的修改和这些文章没用到的图片会删除：图片移入回收区，30 天后删除。笔名和简介删除，用过的文章地址和主页地址不再分配给别人。',
+    '保留的文章会一直公开，你以后不能再修改、下线或删除它们，即使重新成为作者也不行。保留的是原文，正文里写到的姓名等信息也会留着。草稿、已下线文章、等待审核和没通过的内容、还没更新到线上的修改和这些文章没用到的图片会删除：图片移入回收区，30 天后删除。笔名和简介删除。用过的文章地址不再分配给别人；有文章公开过的，主页地址也不再分配给别人。',
   leaveAgree: '我知道退出后不能撤销',
   leaveNeedsAgree: '勾选「我知道退出后不能撤销」后才能退出',
   leaveAction: '退出写作',
@@ -389,7 +393,7 @@ export const en: Record<WriteKey, string> = {
   profileLimit:
     'You can change your profile up to {n} times in 24 hours. You can change it again after {time}.',
   profileChanged:
-    'The writer has just changed their profile. Please look at it again before you decide.',
+    'The author has just changed their profile. Please look at it again before you decide.',
   profileBusy: 'Something else is being done with this profile. Please try again shortly.',
   pageMissing: 'Page not found',
   bylineName: 'Published under the name “{name}”',
@@ -738,14 +742,18 @@ export const en: Record<WriteKey, string> = {
   checkAgain: 'Check again',
   leaveTitle: 'Stop writing here',
   leaveIntro:
-    'After leaving you are no longer an author of this blog. Download your content first if you want a copy.',
+    'After leaving, you need to choose “Start writing” again before you can write here. Download your content first if you want a copy.',
+  leaveIntroClosed:
+    'Writing is paused for now. After leaving, you can write here again only once it reopens and you choose “Start writing” again. Download your content first if you want a copy.',
+  leaveIntroStopped:
+    'The site owner has stopped your writing, and leaving doesn’t let you start again. After you leave we keep your account ID and the time you were stopped, so that writing can’t be started again; both are deleted when your writing is restored or your account is deleted. Download your content first if you want a copy.',
   leaveWhat: 'What happens to what you wrote',
   leaveDelete: 'Delete everything',
   leaveDeleteHint:
-    'Your posts stop being public at once and their content is erased. Images go to a recycle area and are deleted after 30 days. Post addresses you used and your page address are never given to anyone else. Your pen name and bio are deleted.',
+    'Your posts stop being public at once and their content is erased, along with anything waiting for review or not approved. Images go to a recycle area and are deleted after 30 days. Your pen name and bio are deleted. Post addresses you used are never given to anyone else; if any of your posts was ever public, neither is your page address.',
   leaveKeep: 'Keep published posts, signed “Former author”',
   leaveKeepHint:
-    'Kept posts stay public. You can never edit, unpublish or delete them again, even if you become an author again. The text is kept as it is, including any name or other detail written in it. Drafts, unpublished posts, changes you haven’t published and images these posts don’t use are deleted; the images go to a recycle area for 30 days. Your pen name and bio are deleted, and the addresses you used are never given to anyone else.',
+    'Kept posts stay public. You can never edit, unpublish or delete them again, even if you become an author again. The text is kept as it is, including any name or other detail written in it. Drafts, unpublished posts, anything waiting for review or not approved, changes you haven’t published and images these posts don’t use are deleted; the images go to a recycle area for 30 days. Your pen name and bio are deleted. Post addresses you used are never given to anyone else; if any of your posts was ever public, neither is your page address.',
   leaveAgree: 'I understand this can’t be undone',
   leaveNeedsAgree: 'Tick “I understand this can’t be undone” to leave',
   leaveAction: 'Stop writing here',

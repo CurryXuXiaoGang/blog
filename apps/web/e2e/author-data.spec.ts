@@ -21,6 +21,7 @@ import {
   loseImageObject,
   seedAuthor,
   seedWriter,
+  stopWriter,
 } from './seed'
 import { expectTapTarget } from './tap'
 
@@ -227,6 +228,20 @@ test('退出写作__保留已发布文章后署名改变，本机备份保留', 
   await expect(header).not.toContainText('林一')
   await expect(header.getByRole('link', { name: '已注销的作者' })).toHaveCount(0)
   expect((await page.goto('/authors/linyi/'))?.status()).toBe(404)
+})
+
+test('退出页写清楚后果__被停写的人看到会留下什么，仍能退出', async ({ context, page }) => {
+  seedWriter(WRITER)
+  stopWriter(WRITER)
+  await signIn(context, 'stranger')
+  await page.goto('/write/data')
+
+  await expect(page.getByText('你的写作已被站长停掉，退出后也不能重新开始。')).toContainText(
+    '我们会留下你的账号编号和停写时间',
+  )
+  await agree(page).check()
+  await leaveButton(page).click()
+  await expect(page.getByRole('heading', { level: 2, name: '已退出写作' })).toBeVisible()
 })
 
 test('退出写作__进行中的按钮看起来不可用', async ({ context, page }) => {
