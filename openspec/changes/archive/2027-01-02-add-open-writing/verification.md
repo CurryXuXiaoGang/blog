@@ -364,7 +364,8 @@ PR 55 的目标分支暂时是 `feature/add-profile-review`，为了让 GitHub �
 - GitHub，`9b3d9c04`：`e2e` 868 passed；`make-check` 里后端 3711 passed，网页 4104 passed、1 failed（上面第 6 条，已改）；`security`、`check` 通过。之后的提交以这个 PR 最后一次检查的结果为准。
 - 本机，合 PR 64 以后（`f2cb0a5e`）：后端相关的 1763 passed；网页相关的 35 个文件里 34 个通过，剩下的 `message-tables` 在两份文字登记以后重跑，19 passed；端到端 `post-quality`、`open-writing` 43 passed；`tsc`、`eslint`、`prettier`、`ruff`、规格校验通过；`make build` 通过；`make deploy-check` 通过（部署脚本 134 条）。
 - 归档时按 tasks.md 的 Workflow follow-up 改写了 `post-authoring` 主规格的 Purpose（原来说只有一位作者、都要两步验证）；措辞由复查的人定，由写的人核对。
-- 归档前没有合最新的 main（`51fcb5ad`），只合 PR 64：协调者决定，2027-01-02。归档前试过，和 main 没有冲突。
+- 归档前没有合最新的 main（`51fcb5ad`），只合 PR 64：协调者决定，2027-01-02。归档前试过，和 main 没有冲突；这只是本机 git 的结果，推送以后 GitHub 判有冲突（两边有两个合并起点，只按其中一个算，`deploy/cfn/app.yaml` 和 `deploy/tests/assert_templates.py` 冲突），检查没有开始。
+- 归档以后合了 main（`51fcb5ad`）：协调者决定，2027-01-02。没有冲突，只带进站点图标（PR 44）和两份归档，共 25 个文件。
 - 文章页首屏脚本 153008 字节（上限 153600）；合 PR 64 以前是 152927。
 
 ### 没有验证的事
