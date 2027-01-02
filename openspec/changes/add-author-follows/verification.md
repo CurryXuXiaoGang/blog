@@ -355,3 +355,54 @@ PostgreSQL 16.16 容器。200 位作者（含账号编号为空的站长）、50
 | `tsc --noEmit`；改过文件的 eslint 与 prettier | 通过 |
 | `make e2e E2E_ARGS="e2e/follows.spec.ts e2e/article-sidebar.spec.ts"` | 116 passed、4 skipped（只在 `SCREENSHOTS=1` 时跑的截图） |
 
+
+## GitHub 端到端两条失败（2027-01-02，`cf71dded` 上 1076 passed、2 failed；修复是 `9928dab4`，只改测试）
+
+原因：
+
+- 「初始页面：带与不带登录 Cookie 的 HTML 相同」：两份回应内容相同，Next 给两个数据行编号的先后相反（`22`、`23` 一次是文章与 IconMark，另一次反过来），引用跟着变。原来的比较只排序，不处理编号。
+- 「按钮的脚本没下来」：脚本全被拦时作者卡片的「关注」也下载不到，也写「暂时读不出来」和「重试」，整页的定位撞到多处。
+
+改法：比较放进 `apps/web/e2e/flight.ts`，数据行按从第 0 行起被引用的先后重新编号，引用一起换；没被引用的行按内容排在后面，一行不丢。文字里以 `$` 开头的内容在回应里写成 `$$`，不当引用。互动栏那条的定位限定在「互动」一组，断言没有减少。`follows.spec.ts` 加一条：卡片自己的提示与「重试」。其余在文章页和作者主页上的整页定位查过，点不到第二份提示，没有改。
+
+| 命令 | 结果 |
+|---|---|
+| `vitest run src/e2e-flight.test.ts`（比较函数仍是旧实现时） | 4 failed、3 passed |
+| 同上（新实现） | 7 passed：两行编号互换相同；改一个字、加一行、引用指到别的行都不同 |
+| `make e2e E2E_ARGS="e2e/follows.spec.ts e2e/post-reactions.spec.ts"` | 112 passed、1 failed、4 skipped。失败的是新加的卡片用例：脚本没下来时提示占着按钮的位置，用例却要按钮 `aria-disabled`；改为断言没有按钮。`post-reactions` 全过 |
+| `make e2e E2E_ARGS="e2e/follows.spec.ts"` | 58 passed、4 skipped |
+| `... --repeat-each=20 --grep=初始页面：带与不带登录` | 20 passed |
+| 临时让文章页在请求带 Cookie 时多写一个字，跑这一条 | 1 failed（`/posts/lin-1/`，标记与数据行都不同）；已还原 |
+| `tsc --noEmit`；改过文件的 eslint 与 prettier | 通过 |
+
+## 独立复查第 3 轮（2027-01-02）
+
+### 「回应丢了以后又点取消」（`357eed6c`，产品代码没改）
+
+场景：关注已经存下，回应在路上丢了（断网或 500），其间读者又点了取消。用例看到第二次请求发出、正文 `following: false`，页面与存下的一致。`MyFollows` 的取消在断网后再点会再发一次，也加了用例。
+
+| 改坏处（均已还原） | 结果 |
+|---|---|
+| 去掉 `followStore.ts` 里的 `unsure = true` | `FollowButton.test.tsx` 2 failed、49 passed：请求只发了 1 次 |
+| `MyFollows` 上次失败过的那一位不再发请求 | `MyFollows.test.tsx` 2 failed、17 passed，含新用例 |
+
+还原后 `vitest run src/features/author-follows src/e2e-flight.test.ts`：98 passed。
+
+### 去掉多余的索引（`d261e8da`）
+
+主键 `(user_id, author_id)` 以 `user_id` 开头。迁移 0022 与模型里去掉 `user_id` 的索引（design D2）；表还没上线，直接改 0022。
+
+- 先红：只改期望后 `pytest tests/integration/test_migrations.py -k author_follows`：1 failed（多出 `ix_author_follows_user_id`）。
+- 改后 `pytest` 的 `test_migrations`（含 `command.check`）、`test_database_error_logs`、`test_follows`、`test_author_leave`：203 passed；`ruff check`、`ruff format --check`、`mypy .` 通过。
+
+重量（数据量照 Task 1：200 位作者含站长、5000 篇已发布、10 万条关注、每篇有阅读数和 4 个赞，`ANALYZE` 之后；这次直接调现有的 `list_published` 与 `count_published` 的 `followed_by`）。单位毫秒，读者关注全部 200 人，总数 5000；关注一半的读者总数 2500，没有关注的 0：
+
+| 次 | 第 1 页 | 总数 |
+|---|---|---|
+| 1 | 7.9 | 4.5 |
+| 2 | 2.7 | 3.2 |
+| 3 | 2.5 | 3.3 |
+| 4 | 2.9 | 3.2 |
+| 5 | 2.6 | 3.1 |
+
+都低于 100 毫秒；负载（`uptime` 1 分钟）量之前 6.57，之后 6.20。`EXPLAIN`：第 1 页、总数、关注人数、关注名单四条语句按 `user_id` 查都是 `Bitmap Index Scan on pk_author_follows`。临时测试量完已删。

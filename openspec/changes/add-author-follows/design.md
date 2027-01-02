@@ -33,14 +33,14 @@
 ## Decisions
 
 - **D1 存「读者的账号编号 + 作者资料的编号」，不存作者的账号编号** —— 备选：存作者的账号编号 —— 三个理由：站长的账号编号在库里是空的，存资料编号就不用特殊处理；少存一个人的账号编号；作者退出或注销时资料行必删，外键 `ON DELETE CASCADE` 跟着删，不会漏 —— Agent 自定 —— BR-9。主页地址不改、笔名可改，都不影响。
-- **D2 表 `author_follows`：`user_id`、`author_id`（外键，级联删除）、`created_at`、`updated_at`；主键 `(user_id, author_id)`，`author_id` 另建索引** —— 迁移接在合并时 main 最后一个后面 —— Agent 自定 —— arch.md §3。
+- **D2 表 `author_follows`：`user_id`、`author_id`（外键，级联删除）、`created_at`、`updated_at`；主键 `(user_id, author_id)`，`author_id` 另建索引** —— 迁移接在合并时 main 最后一个后面 —— Agent 自定 —— arch.md §3。按账号编号的索引由主键提供（主键以 `user_id` 开头），不再单独给 `user_id` 建索引。这一点与 plan.md Task 1 的「`user_id` 建索引」不同（独立复查提出，协调者 2027-01-02 决定）。
 - **D3 接口都在 `/api/v1/me/` 下，用现有 `ReaderRoute` 与 `begin_write`** —— 登录就行，不要两步验证；写操作的统一名额由它带上 —— 协调者决定。
 - **D4 网址里任何位置都不出现作者，主页地址只放在请求正文** —— 备选：放路径（后端日志就会记）；放查询串（后端会去掉，负载均衡不会） —— 否则日志里有「这个 IP 查过自己有没有关注某位作者」 —— 协调者决定 —— BR-9。
 
   | 做什么 | 请求 | 网址里有什么 |
   |---|---|---|
   | 读有没有关注 | `POST /me/follows/state`，正文 `handle` | 无 |
-  | 关注、取消（含 /me 里的取消） | `PUT /me/follows`，正文 `handle`、`following` | 无，两种动作也分不出来 |
+  | 关注、取消（含 /me 里的取消） | `PUT /me/follows`，正文 `handle`、`following` | 无，两种动作在网址里分不出来 |
   | 关注的人 | `GET /me/follows` | `page`、`page_size` |
   | 「喜欢」 | `GET /me/follows/posts`，页面是 `/following` | `page` |
   | 导出、删除自己的数据 | `GET /me/export`、`DELETE /me/data`（现有） | 无 |
@@ -149,7 +149,7 @@
 | 基线条款 | 本设计如何满足 | 是否偏离及理由 |
 |---|---|---|
 | arch.md §2、§5 | 隔离、注销、并发连真实 PostgreSQL 测 | 否 |
-| arch.md §3 个人数据 | 有 `user_id` 与索引；每个读写都收 `user_id`；登记进导出、删除、注销并带测试 | 否 |
+| arch.md §3 个人数据 | 有 `user_id`，按它查由主键 `(user_id, author_id)` 提供索引（D2）；每个读写都收 `user_id`；登记进导出、删除、注销并带测试 | 否 |
 | arch.md §3 迁移 | 只加一张表 | 否 |
 | arch.md §4 日志 | D4、D19、D20 | 否 |
 | arch.md §6 | 见实测与 D9 | 否 |
