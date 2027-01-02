@@ -116,7 +116,7 @@
 #### Scenario: 文章页
 - **GIVEN** 一篇发布后在另一天改过、含 3 个二级标题、代码块、任务列表、表格和脚注的文章，没有上一篇与下一篇
 - **WHEN** 英文界面打开它
-- **THEN** 有「Published 日期 · Updated 日期 · N min read」「Contents」「Copy」「Footnotes」
+- **THEN** 有「日期」「Updated 日期」「N min read」，读屏读到「Published 日期」；另有「Contents」「Copy」「Footnotes」
 - **AND** 上一篇位置是「Previous post」与「No earlier posts」，下一篇位置是「Next post」与「No newer posts」
 
 #### Scenario: 复制结果
