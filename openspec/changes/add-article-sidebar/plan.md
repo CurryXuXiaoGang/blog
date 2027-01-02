@@ -10,7 +10,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 **Tech Stack:** FastAPI、SQLAlchemy、PostgreSQL、Next.js、CSS Modules、pytest、Vitest、Playwright + axe。
 
-**前置:** `add-home-categories`、`add-list-details`、`add-article-rail` 已合进本分支（叠着写，见 design 的 Context）。开工时确认 `apps/web/src/lib/count.ts`（`shortCount`）与 `apps/web/src/features/post-reactions/ActionRail.tsx` 存在，缺一个就停下报告。版面以 `add-article-rail` 的 plan.md 为准：`article.page > [rail, div.article]`，`div.article` 依次是目录侧栏、`div.sheet`、关于作者、children。它的 `rail` 指左侧互动栏，本 change 的右栏容器叫 `.side`。
+**前置:** `add-home-categories`、`add-list-details`、`add-article-rail` 已合进本分支（叠着写，见 design 的 Context）。开工时确认 `apps/web/src/lib/count.ts`（`shortCount`）与 `apps/web/src/features/post-reactions/ActionRail.tsx` 存在，缺一个就停下报告。版面以 `add-article-rail` 的 plan.md 为准：`article.page > [rail, div.article]`，`div.article` 依次是 `div.sheet`、右栏、末尾的作者卡片、children（右栏原在 `div.sheet` 之前，Task 7 移到之后）。它的 `rail` 指左侧互动栏，本 change 的右栏容器叫 `.side`。
 
 ## Global Constraints
 
@@ -201,6 +201,28 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Verify: `make e2e E2E_ARGS="e2e/post-quality.spec.ts"` → 通过，`post page scripts: N bytes` 中 N ≤ 153600，前后两个数写进 verification.md。
 - Commit: `docs: record the article sidebar in the design baseline`
 
+### Task 7: 照样图改标签、笔名、目录标题行，加键盘次序
+
+- OpenSpec tasks: 1.4、2.4、2.5、3.2
+- Proves: site-shell / 链接可辨识 / 文章页标题下与卡片里的作者名；post-reading / 文章页标题区 / 次序与标签的位置、文章页的标签、文章目录 / 很长的目录、作者卡片 / 键盘次序
+- Files:
+  - Create: `web/src/features/post-listing/PostTag.tsx`
+  - Modify: `web/src/features/post-listing/{PostList.tsx,PostList.module.css,index.ts}`、`web/src/features/post-reading/{Article.tsx,ArticleView.tsx,followSections.ts,post.module.css}` 与同目录测试、`web/src/features/post-authoring/Preview.tsx`、`web/src/app/posts/[slug]/page.tsx`、`web/src/styles/no-hardcoded-values.test.ts`、`web/e2e/{article-sidebar,post-listing}.spec.ts`、`docs/baseline/design.md`
+- Interfaces:
+  - Produces: `PostTag({ name, linked = true })`，从 `post-listing/index.ts` 导出；`Article` 与 `ArticleView` 多一个必填的 `Tag: typeof PostTag`，由文章页路由与预览传入（design D30）。
+- RED:
+  - Vitest：两份卡片都在正文之后；文章页与首页列表的标签 HTML 相同；`followSections` 里标题行下面才算看得见、键盘停在某一项上时不滚目录框；`NO_UNDERLINE` 多 `.author`。
+  - `article-sidebar.spec.ts`：两种配色三种状态的下划线与字色、标签逐项相同；320、390px 标签另起一行且左边对齐标题；两个标签、五个长标签；标题行在 800 与 500px 高时都留在框顶、能点；Tab 与 Shift+Tab 走到的项不被盖住；1280px 中英文的 Tab 次序。
+  - 会失败的现有用例：`post-listing.spec.ts` 的「文章页上的作者名不在例外内」移走，量标签底色的一行改量里面的灰底。
+- GREEN:
+  - `.side` 移到 `div.sheet` 之后、末尾卡片之前；网格位置已写明，看上去不变。
+  - `.tocAside` 的标题行 `position: sticky; top: 0`，内边距从框移到标题行与列表；框加 `scroll-padding-top`；分隔线画在标题行的 `::after`。
+  - 标签左对齐；640px 起由标签前面那一项的 `margin-inline-end: auto` 把它推到右边，换行后就从左边排起。
+- Verify:
+  - `pnpm --dir apps/web exec vitest run src/features/post-reading src/features/post-listing src/features/post-authoring/Preview.test.tsx src/app src/styles --maxWorkers=2` → 全部通过
+  - 首屏脚本 ≤ 152383 字节；端到端由 PR 的 CI 跑。
+- Commit: `feat: show an article's tags, pen names and contents as in the mockup`
+
 ## Review Focus
 
 - 文末一节很短、滚到底标题仍在 96px 以下：按 design D3 标上一节，不报错、不闪动 —— Task 4 单测钉住这个行为。
@@ -217,8 +239,12 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 1.1 | Task 1 |
 | 1.2 | Task 2 |
 | 1.3 | Task 2 |
+| 1.4 | Task 7 |
 | 2.1 | Task 3 |
 | 2.2 | Task 4 |
 | 2.3 | Task 3b |
+| 2.4 | Task 7 |
+| 2.5 | Task 7 |
 | 3.1 | Task 5 |
+| 3.2 | Task 7 |
 | 4.1 | Task 6 |
