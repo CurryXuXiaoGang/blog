@@ -78,6 +78,7 @@
 - **D10 退出页按停写、开着、关着三种情况给一段说明，停写优先** —— 关着时也不叫他点「开始写作」就能写 —— 协调者要求，文字 Agent 自定。
 - **D14 接口回应里缺停写时间或开关时，退出区不出现，原处显示「这一页读不出来」和「重试」，下载区照常** —— 备选：缺了当作没停写、开着 —— 页面先发或后端回滚时，缺的字段会让页面说出与实际不符的话；宁可先不让退出 —— Agent 自定。
 - **D15 退出页说的是打开页面那一刻的情况**：打开以后被停写或开关变了，重新打开才显示 —— 备选：点退出前再问一次 —— 少一次请求，也不在确认途中换文字 —— Agent 自定。
+- **D16 退出页三种情况都写明点赞、收藏和昵称不受影响** —— 备选：只对被停写的人写 —— 退出后这些读者数据仍带账号编号，只说「留下账号编号和停写时间」不完整 —— 协调者决定，2027-01-02；「我的」做成链接 Agent 自定。
 
 ### 两件同时到达，最后留下什么
 
@@ -103,6 +104,7 @@
 | 说明，开着 | 退出后，要重新点「开始写作」才能再写。需要留一份内容的话，请先下载。 | After leaving, you need to choose “Start writing” again before you can write here. Download your content first if you want a copy. |
 | 说明，关着 | 写作现在暂时关闭。退出后，要等重新开放、再点「开始写作」才能再写。需要留一份内容的话，请先下载。 | Writing is paused for now. After leaving, you can write here again only once it reopens and you choose “Start writing” again. Download your content first if you want a copy. |
 | 说明，被停写 | 你的写作已被站长停掉，退出后也不能重新开始。退出后我们会留下你的账号编号和停写时间，防止重新开始；恢复写作或注销账号时删除。需要留一份内容的话，请先下载。 | The site owner has stopped your writing, and leaving doesn’t let you start again. After you leave we keep your account ID and the time you were stopped, so that writing can’t be started again; both are deleted when your writing is restored or your account is deleted. Download your content first if you want a copy. |
+| 三种情况都有的一句，单独成段，「我的」是链接 | 你的点赞、收藏和昵称不受影响，可以在「我的」页面导出或删除。 | Your likes, favorites and nickname aren’t affected; you can export or delete them on “My page”. |
 | 删除全部内容 | 文章马上不再公开，内容清空，等待审核和没通过的内容一起删除。图片移入回收区，30 天后删除。笔名和简介删除。用过的文章地址不再分配给别人；有文章公开过的，主页地址也不再分配给别人。 | Your posts stop being public at once and their content is erased, along with anything waiting for review or not approved. Images go to a recycle area and are deleted after 30 days. Your pen name and bio are deleted. Post addresses you used are never given to anyone else; if any of your posts was ever public, neither is your page address. |
 | 保留已发布文章 | 前两句不变；「草稿、已下线文章、等待审核和没通过的内容、还没更新到线上的修改和这些文章没用到的图片会删除：图片移入回收区，30 天后删除。笔名和简介删除。用过的文章地址不再分配给别人；有文章公开过的，主页地址也不再分配给别人。」 | 前几句不变；“Drafts, unpublished posts, anything waiting for review or not approved, changes you haven’t published and images these posts don’t use are deleted; the images go to a recycle area for 30 days. Your pen name and bio are deleted. Post addresses you used are never given to anyone else; if any of your posts was ever public, neither is your page address.” |
 | 下载说明，作者多一句 | 还有审核状态、提交时间和站长写的原因，没通过的笔名和简介，开始写作和停写的时间，以及同意的守则版本。 | It also holds review states, when you submitted and the site owner’s reasons, any pen name and bio not approved, when you started and were stopped from writing, and the version of the guidelines you agreed to. |

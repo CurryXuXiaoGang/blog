@@ -263,6 +263,7 @@ function LeaveSection({
   }
 
   // a stop says more than the switch: it holds whether writing is open or not
+  const [beforePage, afterPage] = t('leaveReading').split('{page}')
   const intro = stopped ? 'leaveIntroStopped' : openWriting ? 'leaveIntro' : 'leaveIntroClosed'
 
   return (
@@ -271,6 +272,13 @@ function LeaveSection({
         {t('leaveTitle')}
       </h2>
       <p className={styles.text}>{t(intro)}</p>
+      <p className={styles.text}>
+        {beforePage}
+        <a className={styles.inSentence} href="/me">
+          {t('readerPage')}
+        </a>
+        {afterPage}
+      </p>
       <form className={styles.fields} onSubmit={submit}>
         <fieldset className={`${styles.language} ${styles.fields}`} disabled={sending}>
           <legend className={styles.label}>{t('leaveWhat')}</legend>

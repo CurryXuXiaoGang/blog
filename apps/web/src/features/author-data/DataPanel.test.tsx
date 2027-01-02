@@ -700,6 +700,8 @@ describe('退出页写清楚后果', () => {
       stopped:
         '你的写作已被站长停掉，退出后也不能重新开始。退出后我们会留下你的账号编号和停写时间，防止重新开始；恢复写作或注销账号时删除。需要留一份内容的话，请先下载。',
       accountId: /账号编号/,
+      reading: '你的点赞、收藏和昵称不受影响，可以在「我的」页面导出或删除。',
+      myPage: '我的',
       unread: '这一页读不出来',
       retry: '重试',
       download: '下载 ZIP',
@@ -717,6 +719,9 @@ describe('退出页写清楚后果', () => {
       stopped:
         'The site owner has stopped your writing, and leaving doesn’t let you start again. After you leave we keep your account ID and the time you were stopped, so that writing can’t be started again; both are deleted when your writing is restored or your account is deleted. Download your content first if you want a copy.',
       accountId: /account ID/,
+      reading:
+        'Your likes, favorites and nickname aren’t affected; you can export or delete them on “My page”.',
+      myPage: 'My page',
       unread: 'This page can’t be loaded',
       retry: 'Try again',
       download: 'Download ZIP',
@@ -753,6 +758,10 @@ describe('退出页写清楚后果', () => {
       // only a stopped writer is told that the account ID stays
       expect(screen.queryAllByText(w.accountId)).toHaveLength(intro === 'stopped' ? 1 : 0)
       expect(document.body).not.toHaveTextContent(/不再是这个博客的作者|no longer an author/)
+      // whatever the state, what they left as a reader stays, and where to take it away
+      const myPage = screen.getByRole('link', { name: w.myPage })
+      expect(myPage).toHaveAttribute('href', '/me')
+      expect(myPage.closest('p')).toHaveTextContent(w.reading)
     })
 
     // an API from before these fields: nothing may be said of a stop or of the switch

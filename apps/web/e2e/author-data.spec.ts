@@ -8,7 +8,7 @@ import { readFile } from 'node:fs/promises'
 import { crc32 } from 'node:zlib'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
-import { signIn } from './auth'
+import { resetFakeAuth, signIn } from './auth'
 import { screenshot } from './image-samples'
 import { approve } from './reviews'
 import {
@@ -243,6 +243,47 @@ test('退出页写清楚后果__被停写的人看到会留下什么，仍能退
   await leaveButton(page).click()
   await expect(page.getByRole('heading', { level: 2, name: '已退出写作' })).toBeVisible()
 })
+
+// With SCREENSHOTS=1 it also takes the pictures the owner reviews.
+for (const [state, zh, en] of [
+  ['open', '要重新点「开始写作」才能再写', 'you need to choose “Start writing” again'],
+  ['closed', '写作现在暂时关闭', 'Writing is paused for now'],
+  ['stopped', '你的写作已被站长停掉', 'The site owner has stopped your writing'],
+] as const) {
+  test(`退出页写清楚后果__中英文与两种宽度 — ${state}`, async ({ context, page }) => {
+    // Switching open writing recreates the api container, twice.
+    if (state === 'closed') test.setTimeout(180_000)
+    seedWriter(WRITER)
+    if (state === 'stopped') stopWriter(WRITER)
+    try {
+      if (state === 'closed') openWriting(false)
+      await signIn(context, 'stranger')
+      await page.goto('/write/data')
+      for (const [lang, intro, myPage] of [
+        ['zh', zh, '我的'],
+        ['en', en, 'My page'],
+      ] as const) {
+        if (lang === 'en') await page.getByRole('button', { name: 'English' }).first().click()
+        for (const width of [390, 1280]) {
+          await page.setViewportSize({ width, height: 844 })
+          await expect(page.getByText(intro)).toBeVisible()
+          const link = page.locator('main').getByRole('link', { name: myPage, exact: true })
+          await expect(link).toHaveAttribute('href', '/me')
+          // part of its sentence, not a line of its own
+          await expect(link).toHaveCSS('display', 'inline')
+          expect(await hasNoHorizontalScroll(page), `${lang} ${width}`).toBe(true)
+          if (process.env['SCREENSHOTS']) {
+            const path = `../../.superpowers/shots/leave-${state}-${lang}-${width}.png`
+            await page.screenshot({ path, fullPage: true })
+          }
+        }
+      }
+    } finally {
+      await resetFakeAuth() // it keeps the language chosen here for the account
+      if (state === 'closed') openWriting(true)
+    }
+  })
+}
 
 test('退出写作__进行中的按钮看起来不可用', async ({ context, page }) => {
   seedWriter(WRITER)
