@@ -6,7 +6,6 @@ from collections.abc import Callable, Coroutine
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from pydantic import AwareDatetime
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.exceptions import HTTPException
 
@@ -16,7 +15,9 @@ from app.content.interactions.models import PostFavorite, PostLike
 from app.content.interactions.schemas import (
     FavoritePage,
     LikeCount,
+    OfflineReactionCancel,
     OfflineReactionPage,
+    ReactionRequest,
     ReactionState,
 )
 from app.core.auth import Identity
@@ -64,7 +65,8 @@ reactions_router = APIRouter(
 )
 _LIMITED = [Depends(_limit_writes)]
 _READ_ERRORS = problem_responses(401, 404, 503)
-_WRITE_ERRORS = problem_responses(401, 403, 404, 429, 503)
+_WRITE_ERRORS = problem_responses(400, 401, 403, 404, 408, 413, 429, 503)
+_KINDS: dict[str, type[PostLike | PostFavorite]] = {"like": PostLike, "favorite": PostFavorite}
 
 
 @public_reactions_router.get(
@@ -79,24 +81,12 @@ async def get_my_reactions(session: _Session, identity: _Reader, slug: str) -> R
     return await reactions_service.get_state(session, slug, identity.sub)
 
 
-@reactions_router.put("/posts/{slug}/like", dependencies=_LIMITED, responses=_WRITE_ERRORS)
-async def like_post(session: _Session, identity: _Reader, slug: str) -> ReactionState:
-    return await reactions_service.add_reaction(session, slug, identity, PostLike)
-
-
-@reactions_router.delete("/posts/{slug}/like", dependencies=_LIMITED, responses=_WRITE_ERRORS)
-async def unlike_post(session: _Session, identity: _Reader, slug: str) -> ReactionState:
-    return await reactions_service.remove_reaction(session, slug, identity, PostLike)
-
-
-@reactions_router.put("/posts/{slug}/favorite", dependencies=_LIMITED, responses=_WRITE_ERRORS)
-async def favorite_post(session: _Session, identity: _Reader, slug: str) -> ReactionState:
-    return await reactions_service.add_reaction(session, slug, identity, PostFavorite)
-
-
-@reactions_router.delete("/posts/{slug}/favorite", dependencies=_LIMITED, responses=_WRITE_ERRORS)
-async def unfavorite_post(session: _Session, identity: _Reader, slug: str) -> ReactionState:
-    return await reactions_service.remove_reaction(session, slug, identity, PostFavorite)
+@reactions_router.post("/reactions", dependencies=_LIMITED, responses=_WRITE_ERRORS)
+async def set_reaction(
+    session: _Session, identity: _Reader, body: ReactionRequest
+) -> ReactionState:
+    change = reactions_service.add_reaction if body.on else reactions_service.remove_reaction
+    return await change(session, body.slug, identity, _KINDS[body.kind])
 
 
 @reactions_router.get("/favorites", responses=problem_responses(400, 401, 404, 503))
@@ -123,25 +113,13 @@ async def list_my_offline_reactions(
     )
 
 
-@reactions_router.delete(
-    "/offline-reactions/like",
+@reactions_router.post(
+    "/offline-reactions/cancel",
     status_code=204,
     dependencies=_LIMITED,
-    responses=problem_responses(400, 401, 403, 404, 429, 503),
+    responses=_WRITE_ERRORS,
 )
-async def remove_offline_like(
-    session: _Session, identity: _Reader, reacted_at: AwareDatetime
+async def cancel_offline_reaction(
+    session: _Session, identity: _Reader, body: OfflineReactionCancel
 ) -> None:
-    await reactions_service.remove_offline(session, reacted_at, identity, PostLike)
-
-
-@reactions_router.delete(
-    "/offline-reactions/favorite",
-    status_code=204,
-    dependencies=_LIMITED,
-    responses=problem_responses(400, 401, 403, 404, 429, 503),
-)
-async def remove_offline_favorite(
-    session: _Session, identity: _Reader, reacted_at: AwareDatetime
-) -> None:
-    await reactions_service.remove_offline(session, reacted_at, identity, PostFavorite)
+    await reactions_service.remove_offline(session, body.reacted_at, identity, _KINDS[body.kind])

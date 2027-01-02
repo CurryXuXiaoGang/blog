@@ -2,25 +2,24 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { cookies, headers } from 'next/headers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  cancelOfflineReaction,
   eraseMyData,
   exportMyData,
   listMyFavorites,
   listMyOfflineReactions,
-  removeOfflineLike,
-  unfavoritePost,
+  setReaction,
 } from '@/lib/api-client'
 import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
 import MePage, { generateMetadata } from './page'
 
 vi.mock('next/headers', () => ({ cookies: vi.fn(), headers: vi.fn() }))
 vi.mock('@/lib/api-client', () => ({
+  cancelOfflineReaction: vi.fn(),
   eraseMyData: vi.fn(),
   exportMyData: vi.fn(),
   listMyFavorites: vi.fn(),
   listMyOfflineReactions: vi.fn(),
-  removeOfflineFavorite: vi.fn(),
-  removeOfflineLike: vi.fn(),
-  unfavoritePost: vi.fn(),
+  setReaction: vi.fn(),
 }))
 
 const props = (page?: string) => ({ searchParams: Promise.resolve(page ? { page } : {}) })
@@ -42,6 +41,11 @@ const offline = (...kinds: string[]) =>
     pageSize: 50,
     total: kinds.length,
   })
+
+// Only a request whose body cancels that one thing reaches these.
+const unfavoritePost = vi.fn<(options: Parameters<typeof setReaction>[0]) => Promise<never>>()
+const removeOfflineLike =
+  vi.fn<(options: Parameters<typeof cancelOfflineReaction>[0]) => Promise<never>>()
 
 /** What the login service says: whether anyone is signed in, and to a renewal. */
 let signedIn: boolean | 'down'
@@ -75,8 +79,21 @@ beforeEach(() => {
   vi.mocked(exportMyData).mockReset()
   vi.mocked(listMyFavorites).mockReset().mockResolvedValue(favorites('甲篇'))
   vi.mocked(listMyOfflineReactions).mockReset().mockResolvedValue(offline())
-  vi.mocked(removeOfflineLike).mockReset()
-  vi.mocked(unfavoritePost).mockReset()
+  removeOfflineLike.mockReset()
+  unfavoritePost.mockReset()
+  vi.mocked(setReaction)
+    .mockReset()
+    .mockImplementation((options) => {
+      const { kind, on } = options.body
+      if (kind !== 'favorite' || on) throw new Error(`unexpected write: ${kind} ${on}`)
+      return unfavoritePost(options) as never
+    })
+  vi.mocked(cancelOfflineReaction)
+    .mockReset()
+    .mockImplementation((options) => {
+      if (options.body.kind !== 'like') throw new Error(`unexpected kind: ${options.body.kind}`)
+      return removeOfflineLike(options) as never
+    })
 })
 
 afterEach(() => {
@@ -211,7 +228,7 @@ describe('下线文章的点赞收藏', () => {
 
   it('列表里取消时文章刚下线 / 从收藏消失并出现在下线区块里', async () => {
     await open()
-    vi.mocked(unfavoritePost).mockResolvedValue(refused(404))
+    unfavoritePost.mockResolvedValue(refused(404))
     vi.mocked(listMyFavorites).mockResolvedValue(favorites())
     vi.mocked(listMyOfflineReactions).mockResolvedValue(offline('favorite'))
     await click('取消收藏：甲篇')
@@ -226,9 +243,7 @@ describe('下线文章的点赞收藏', () => {
     vi.mocked(listMyOfflineReactions).mockResolvedValue(offline('like'))
     await open()
     let give!: (answer: never) => void
-    vi.mocked(removeOfflineLike).mockReturnValue(
-      new Promise((resolve) => (give = resolve)) as never,
-    )
+    removeOfflineLike.mockReturnValue(new Promise((resolve) => (give = resolve)) as never)
     await click('取消点赞')
     await click('删除我的数据')
     await click('确认删除')

@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { Pagination } from '@/features/post-listing'
 import { useAccountEntry } from '@/lib/account/AccountEntryProvider'
-import { listMyFavorites, unfavoritePost, type Favorite, type FavoritePage } from '@/lib/api-client'
+import { listMyFavorites, setReaction, type Favorite, type FavoritePage } from '@/lib/api-client'
 import { formatDate } from '@/lib/dates'
 import { htmlLang } from '@/lib/i18n/lang'
 import { callReader, type ReaderFailure, type ReaderResult } from '@/lib/reader-api'
@@ -92,7 +92,7 @@ export default function Favorites(props: Props) {
     setRemoved(null)
     setWentOffline(false)
     const answer = await callReader(authUrl, (options) =>
-      unfavoritePost({ ...options, path: { slug } }),
+      setReaction({ ...options, body: { slug, kind: 'favorite', on: false } }),
     )
     setRemoving(null)
     if (signedOut(answer)) return onSignedOut()
