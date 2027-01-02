@@ -149,6 +149,8 @@ PR 58 的测试有 5 条因为通过时没带看到的资料而失败，补上�
 | `tsc --noEmit`、`eslint .`、`prettier --check .` | 通过 |
 | `make e2e`，只跑 post-quality | 7 passed；文章页首屏脚本 153064 字节，和改之前一样 |
 
+推送以后又合了一次 `origin/main`（`ae956957`，PR 47、50、51），因为 `main.py` 的一行导入冲突，GitHub 不跑检查。两边的导入都留下。合并后的代码上：后端单元 1288 passed；author_and_reader、admin_access、author_leave、author_export、migrations、profile_proposals、profile_reviews 319 passed；Vitest 4148 passed；类型、格式通过。后台那一份端到端（含「少见文字」与 16px 间距）第一次跑完整是在 GitHub 上：本机等了三次环境都被占着，另有一次启动到一半容器被删，没有跑用例。
+
 ### 留给人处理的
 
 - 没有资料行的作者自己也建不了资料（`add-open-writing` 之前），「填好以后才能通过」在那之前做不到。

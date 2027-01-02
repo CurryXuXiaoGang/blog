@@ -11,7 +11,13 @@ const assign = vi.fn()
 
 const status = (over: object = {}) => ({
   ok: true,
-  data: { isOwner: false, retryAfterSeconds: 0, imagesAvailable: true, ...over },
+  data: {
+    isOwner: false,
+    retryAfterSeconds: 0,
+    imagesAvailable: true,
+    downloadSpent: false,
+    ...over,
+  },
 })
 const failed = (failure: AdminFailure) => ({ ok: false, failure })
 
@@ -47,14 +53,14 @@ describe('导出自己的内容', () => {
   it('导出自己的内容__说明内容与次数，能导出时打开下载地址', async () => {
     await show()
     expect(screen.getByText(/草稿.*图片.*公开资料/)).toBeInTheDocument()
-    expect(screen.getByText(/每 24 小时最多 3 次/)).toBeInTheDocument()
+    expect(screen.getByText(/每 24 小时最多导出 3 次/)).toBeInTheDocument()
     expect(assign).not.toHaveBeenCalled()
 
     await press('下载 ZIP')
 
     expect(api.myData).toHaveBeenCalledTimes(2)
     expect(assign).toHaveBeenCalledWith('/api/v1/admin/my-data/export')
-    expect(said()).toHaveTextContent('已开始下载')
+    expect(said()).toHaveTextContent('已交给浏览器下载')
   })
 
   it.each([
@@ -105,6 +111,94 @@ describe('导出自己的内容', () => {
     expect(screen.getByRole('link', { name: '去登录' })).toBeInTheDocument()
     expect(assign).not.toHaveBeenCalled()
   })
+})
+
+describe('下载提示与实际一致', () => {
+  it.each([
+    {
+      lang: 'zh' as const,
+      region: '下载我的内容',
+      button: '下载 ZIP',
+      limit:
+        '每 24 小时最多导出 3 次；内容没变时，15 分钟内重新下载不另算（同一份最多请求 30 次）。',
+      handed:
+        '已交给浏览器下载。没下成可以再点：内容没变时，15 分钟内同一份最多请求 30 次，不另算次数',
+    },
+    {
+      lang: 'en' as const,
+      region: 'Download your content',
+      button: 'Download ZIP',
+      limit:
+        'Up to 3 exports in 24 hours. Downloading the same content again within 15 min isn’t counted (up to 30 requests).',
+      handed:
+        'Sent to your browser. If it didn’t save, press again: for 15 min the same content isn’t counted again, up to 30 requests',
+    },
+  ])(
+    '下载提示与实际一致__点下载之后写明已交给浏览器，可以再点（$lang）',
+    async ({ lang, region, button, limit, handed }) => {
+      renderIn(lang, <DataPanel authUrl="https://curryxu.com" />)
+      await settle()
+      expect(screen.getByText(limit)).toBeInTheDocument()
+
+      await press(button)
+
+      const note = within(screen.getByRole('region', { name: region })).getByRole('status')
+      expect(note.textContent).toBe(handed)
+      expect(screen.getByRole('button', { name: button })).toHaveAttribute('aria-disabled', 'false')
+
+      await press(button)
+
+      expect(assign).toHaveBeenCalledTimes(2)
+      expect(note.textContent).toBe(handed)
+    },
+  )
+})
+
+describe('下载提示与实际一致__这一份的请求次数用完', () => {
+  it.each([
+    {
+      lang: 'zh' as const,
+      region: '下载我的内容',
+      button: '下载 ZIP',
+      why: '这一份导出已被请求 30 次，不能再下载；24 小时内的 3 次也用完了',
+      when: '2 小时后可以再导出',
+      failed: '没有导出成功',
+      login: '去登录',
+    },
+    {
+      lang: 'en' as const,
+      region: 'Download your content',
+      button: 'Download ZIP',
+      why: 'This export has been requested 30 times and can’t be downloaded again, and all 3 exports for 24 hours are used',
+      when: 'You can export again in 2 hr',
+      failed: 'The export didn’t work',
+      login: 'Sign in',
+    },
+  ])(
+    '下载提示与实际一致__这一份的请求次数用完，打开时或点下载时都写明（$lang）',
+    async ({ lang, region, button, why, when, failed }) => {
+      const spent = status({ retryAfterSeconds: 7200, downloadSpent: true })
+      const note = () => within(screen.getByRole('region', { name: region })).getByRole('status')
+      const page = <DataPanel authUrl="https://curryxu.com" />
+      const view = renderIn(lang, page)
+      await settle()
+      api.myData.mockResolvedValue(spent)
+
+      await press(button)
+
+      expect(note()).toHaveTextContent(why)
+      expect(note()).toHaveTextContent(when)
+      expect(note()).not.toHaveTextContent(failed)
+      expect(assign).not.toHaveBeenCalled()
+
+      view.unmount()
+      renderIn(lang, page)
+      await settle()
+
+      expect(note()).toHaveTextContent(why)
+      expect(note()).toHaveTextContent(when)
+    },
+  )
 })
 
 describe('退出写作', () => {
@@ -513,5 +607,115 @@ describe('导出自己的内容__重新查看失败后的重试', () => {
 
     expect(api.myData).toHaveBeenCalledTimes(3)
     expect(assign).not.toHaveBeenCalled()
+  })
+})
+
+describe('直接打开下载地址被拒时回到页面', () => {
+  const words = {
+    zh: {
+      region: '下载我的内容',
+      button: '下载 ZIP',
+      retry: '重试',
+      busy: '同时下载的请求太多，几秒后可以再点',
+      limit: '24 小时内的 3 次已经用完（3 / 3）',
+      spent: '这一份导出已被请求 30 次，不能再下载；24 小时内的 3 次也用完了',
+      hours: '23 小时后可以再导出',
+      minutes: '2 分钟后可以再导出',
+      failed: '没有导出成功',
+      login: '去登录',
+    },
+    en: {
+      region: 'Download your content',
+      button: 'Download ZIP',
+      retry: 'Try again',
+      busy: 'Too many downloads at once. Press again in a few seconds',
+      limit: 'All 3 exports for 24 hours are used (3 / 3)',
+      spent:
+        'This export has been requested 30 times and can’t be downloaded again, and all 3 exports for 24 hours are used',
+      hours: 'You can export again in 23 hr',
+      minutes: 'You can export again in 2 min',
+      failed: 'The export didn’t work',
+      login: 'Sign in',
+    },
+  }
+  type Query = { refused?: string | string[] }
+  async function back(lang: 'zh' | 'en', query: Query) {
+    renderIn(lang, <DataPanel authUrl="https://curryxu.com" {...query} />)
+    await settle()
+    const region = screen.getByRole('region', { name: words[lang].region })
+    return within(region).getByRole('status')
+  }
+  const button = (lang: 'zh' | 'en') => screen.getByRole('button', { name: words[lang].button })
+
+  describe.each(['zh', 'en'] as const)('%s', (lang) => {
+    const w = words[lang]
+
+    it('直接打开下载地址被拒时回到页面__名额满时直接打开', async () => {
+      const note = await back(lang, { refused: 'export_busy' })
+
+      expect(note.textContent).toBe(w.busy)
+      expect(button(lang)).toHaveAttribute('aria-disabled', 'false')
+      await press(w.button)
+      expect(assign).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      ['export_limit', 82800, false, w.limit, w.hours],
+      ['export_spent', 61, true, w.spent, w.minutes],
+    ])(
+      '直接打开下载地址被拒时回到页面__%s 写明原因和多久',
+      async (refused, retryAfterSeconds, downloadSpent, why, when) => {
+        api.myData.mockResolvedValue(status({ retryAfterSeconds, downloadSpent }))
+
+        const note = await back(lang, { refused })
+
+        expect(note).toHaveTextContent(why)
+        expect(note).toHaveTextContent(when)
+        expect(button(lang)).toHaveAttribute('aria-disabled', 'true')
+      },
+    )
+
+    it.each(['export_limit', 'export_spent'])(
+      '直接打开下载地址被拒时回到页面__%s 但现在能下载了：不说用完，按钮可用',
+      async (refused) => {
+        const note = await back(lang, { refused })
+
+        expect(note.textContent).toBe('')
+        expect(button(lang)).toHaveAttribute('aria-disabled', 'false')
+        await press(w.button)
+        expect(assign).toHaveBeenCalledTimes(1)
+      },
+    )
+
+    it.each<[string, Query]>([
+      ['别的拒绝', { refused: 'refused' }],
+      ['不认识的代码', { refused: '<b>__proto__</b>' }],
+      ['重复的参数', { refused: ['export_busy', 'x'] }],
+    ])('直接打开下载地址被拒时回到页面__%s：只说没成功，可重试', async (_, query) => {
+      const note = await back(lang, query)
+
+      expect(note.textContent).toBe(w.failed + w.retry)
+      await press(w.retry)
+      expect(assign).toHaveBeenCalledTimes(1)
+    })
+
+    it('直接打开下载地址被拒时回到页面__登录过期时给登录入口', async () => {
+      api.myData.mockResolvedValue(failed({ kind: 'login_required' }))
+
+      renderIn(lang, <DataPanel authUrl="https://curryxu.com" refused="refused" />)
+      await settle()
+
+      expect(screen.getByRole('link', { name: w.login })).toBeInTheDocument()
+      expect(screen.queryByText(w.failed)).toBeNull()
+    })
+  })
+
+  it('直接打开下载地址被拒时回到页面__页面问到的等待时间优先于网址里的', async () => {
+    api.myData.mockResolvedValue(status({ retryAfterSeconds: 7200 }))
+
+    const note = await back('zh', { refused: 'export_busy' })
+
+    expect(note).toHaveTextContent('2 小时后可以再导出')
+    expect(note).not.toHaveTextContent('同时下载的请求太多')
   })
 })

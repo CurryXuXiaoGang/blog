@@ -730,6 +730,10 @@ export type MonthList = {
  */
 export type MyData = {
     /**
+     * Downloadspent
+     */
+    downloadSpent: boolean;
+    /**
      * Imagesavailable
      */
     imagesAvailable: boolean;
@@ -2193,6 +2197,10 @@ export type ExportMyContentErrors = {
      */
     413: ProblemDetails;
     /**
+     * Range Not Satisfiable
+     */
+    416: ProblemDetails;
+    /**
      * Too Many Requests
      */
     429: ProblemDetails;
@@ -2209,6 +2217,10 @@ export type ExportMyContentResponses = {
      * Successful Response
      */
     200: Blob | File;
+    /**
+     * Partial Content
+     */
+    206: Blob | File;
 };
 
 export type ExportMyContentResponse = ExportMyContentResponses[keyof ExportMyContentResponses];

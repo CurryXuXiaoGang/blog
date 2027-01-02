@@ -11,6 +11,7 @@ import httpx
 from fastapi import FastAPI
 
 from app import probes
+from app.content.author_data.downloads import ExportCounts
 from app.content.author_data.service import account_cleanup, run_sweep
 from app.content.inbox.processor import run_inbox
 from app.content.inbox.service import DraftStore
@@ -38,7 +39,7 @@ from app.core.quota import (
     run_counter_expiry,
 )
 from app.core.quota.limits import DAILY_PROFILE_CHANGES, DAILY_SUBMITS
-from app.core.quota.slots import Places, Slots
+from app.core.quota.slots import Places, Slots, Turns
 from app.core.storage import StorageUnavailable, storage_from_settings
 from app.router import api_v1
 
@@ -51,6 +52,13 @@ _DAILY_IMAGE_TRAFFIC_BYTES = 3 * 1024**3
 # but the wait followed by a slow bucket read (up to about 26 s with its retry) can exceed it
 _IMAGE_MEMORY_BYTES = 64 * 1024**2
 _IMAGE_MEMORY_WAIT_SECONDS = 10
+# the same for exports, which hold an image for as long as their receiver takes: their own, so that
+# slow downloads leave readers their images (fix-export-repeat-download design D18)
+_EXPORT_MEMORY_BYTES = 48 * 1024**2
+# export requests under way for each account, and how long one more waits for one of them to end;
+# below the proxy's 30 idle seconds (same)
+_EXPORTS_PER_ACCOUNT = 8
+_EXPORT_WAIT_SECONDS = 15
 # uploads under way of everyone but the site owner, one for each account; and how many of them,
 # and of deletes and restores of images, are processed at a time, each holding a database connection
 # (update-guest-limits design D3, D6)
@@ -142,6 +150,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.reader_memory = ByteBudget(
         _IMAGE_MEMORY_BYTES, wait_seconds=_IMAGE_MEMORY_WAIT_SECONDS
     )
+    app.state.export_memory = ByteBudget(
+        _EXPORT_MEMORY_BYTES, wait_seconds=_IMAGE_MEMORY_WAIT_SECONDS
+    )
+    app.state.export_places = Turns(_EXPORTS_PER_ACCOUNT, wait_seconds=_EXPORT_WAIT_SECONDS)
     app.state.upload_slots = Slots(_GUEST_UPLOADS)
     app.state.image_change_slots = Slots(None)  # one delete or restore for each account
     app.state.image_tasks = set[asyncio.Task[Any]]()  # those under way, and their cleaning up
@@ -167,7 +179,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.profile_rate = KeyedWindowCounter(DAILY_PROFILE_CHANGES, 86400)  # by a writer
     # an author's downloads of their own content in 24 hours, keyed by account id (design D8);
     # not export_rate, which limits a reader's data. A restart counts from nothing
-    app.state.export_counts = KeyedWindowCounter(3, 86400)
+    app.state.export_counts = ExportCounts()
     # writes of everyone but the site owner, for each account (update-guest-limits design D5)
     app.state.write_rate = KeyedWindowCounter(120, 60)
     # every counter kept by account id, for the loop that clears them; later ones append here

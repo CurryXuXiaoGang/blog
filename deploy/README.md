@@ -373,13 +373,17 @@ deploy/deploy.sh release
 
 ## 阅读量开关
 
-后端配置项 `VIEW_COUNT_ENABLED`，默认 `false`，`cfn/app.yaml` 不设它。打开是单独的改动，要主人同意：在 `cfn/app.yaml` 后端容器的 `Environment` 里加 `VIEW_COUNT_ENABLED: 'true'`，同步改 `tests/assert_templates.py`，走一次发布。打开前先核对 ALB 会把真实地址追加在 `X-Forwarded-For` 末尾（见 `openspec` 里 add-post-views 的验证记录）。
+后端配置项 `VIEW_COUNT_ENABLED`，应用默认仍是 `false`；`cfn/app.yaml` 后端容器的 `Environment` 里把它设为 `'true'`，线上是打开的（主人 2027-01-02 同意）。ALB 要把真实地址追加在 `X-Forwarded-For` 末尾（见 `openspec` 里 add-post-views 的验证记录）；打开前已核对 `routing.http.xff_header_processing.mode` 是 `append`，改 ALB 时不要改掉它。
+
+关掉的办法：删掉 `cfn/app.yaml` 里这一项（同步改 `tests/assert_templates.py`），走一次发布。关掉后两个阅读量接口返回 404，文章页不显示阅读数，站长后台的全站阅读统计接口也返回 404。
+
+回滚：这个值写在模板里，不是栈参数，`release.sh` 与 `rollback.sh` 都不用多传什么。`rollback.sh` 部署的是运行它的那份本地检出里的模板，所以回滚只换镜像，开关保持打开；从不含这项设置的旧检出运行回滚会把它关掉；反过来，本改动合并前就从含它的分支运行回滚，会提前打开。回滚到不认识这个开关的旧镜像，阅读量功能就没有了。
 
 同一开关也管全站每天阅读总数（表 `site_view_days`，按北京时间分天）：从开关打开那天起记，此前的日子没有数据，也无法回填。
 
 ## 点赞与收藏开关
 
-后端配置项 `REACTIONS_ENABLED`，默认 `false`，`cfn/app.yaml` 不设它；关闭时点赞与收藏的接口都返回 404。打开是单独的改动，做法与上面的阅读量开关相同。导出、删除自己的数据和账号注销后的清除不受它控制，关着也照常工作。
+后端配置项 `REACTIONS_ENABLED`，默认 `false`，`cfn/app.yaml` 不设它；关闭时点赞与收藏的接口都返回 404。打开是单独的改动：像上面的阅读量开关那样，在 `cfn/app.yaml` 后端容器的 `Environment` 里加这一项，同步改 `tests/assert_templates.py`，走一次发布。导出、删除自己的数据和账号注销后的清除不受它控制，关着也照常工作。
 
 打开前，下面几条缺一不可：
 
