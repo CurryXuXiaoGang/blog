@@ -28,10 +28,13 @@ describe('从写作页进后台', () => {
     expect(link).toHaveTextContent(count)
   })
 
-  it('文章加资料 / 数字是两者之和', async () => {
+  it.each([
+    ['zh', '3 个待审核'],
+    ['en', '3 waiting'],
+  ] as const)('文章加资料 / 数字是两者之和（%s）', async (lang, count) => {
     site.mockResolvedValue({ ok: true, data: { pendingPosts: 2, pendingProfiles: 1 } })
-    await show()
-    expect(screen.getByRole('link')).toHaveTextContent('3 个待审核')
+    await show(lang)
+    expect(screen.getByRole('link')).toHaveTextContent(count)
   })
 
   it('从写作页进后台 / 为 0 时只显示链接', async () => {

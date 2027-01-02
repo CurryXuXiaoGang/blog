@@ -402,6 +402,29 @@ async def test_审核时不露账号__别人读取与用错请求方法(
     assert await stored_rows(db_session) == before
 
 
+@pytest.mark.parametrize("decision", ["approve", "return"])
+@pytest.mark.parametrize(
+    "origin", ["https://evil.example", "null", None], ids=["别的网站", "null", "没有"]
+)
+async def test_审核时不露账号__来源不对时不能决定(
+    site: _Site, db_session: AsyncSession, decision: str, origin: str | None
+) -> None:
+    item = await _one_waiting(site)
+    stored = await _stored(db_session)
+    body = {"profileId": item["profileId"], "seen": item["seen"]}  # one that would be carried out
+    if decision == "return":
+        body["reason"] = _REASON
+    request = site.owner.build_request("POST", f"{_LIST}/{decision}", json=body)
+    del request.headers["origin"]
+    if origin is not None:
+        request.headers["origin"] = origin
+
+    response = await site.owner.send(request)
+
+    assert _code(response) == (403, "origin_not_allowed")
+    assert await _stored(db_session) == stored
+
+
 # -- mixed letters --
 
 

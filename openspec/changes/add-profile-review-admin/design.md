@@ -26,7 +26,7 @@
 - **D6 混用字母的提示只提示不拦**，文字用上表的「混用字母」一行 —— 协调者决定。
 - **D7 通过与退回资料都弹确认框** —— design §6，Agent 自定。
 - **D8 待办的 `profiles`**：字段照 curryxu 的约定（协调者决定）`penName`、`proposedPenName`（只改了简介就和现在的一样）、`submittedAt`；和后台列表同一个查询，最多 50 条；类型从字符串表改为这三个字段，名字不变 —— 协调者决定。
-- **D9 邮件文字**照协调者给的原句（协调者决定）。只改 `deploy/cfn/base.yaml` 的告警说明和部署手册；`base` 栈流水线不部署，站长自己运行一次 `deploy/deploy.sh infra`，夜里不做。没运行时邮件还是旧文字，别的不受影响。
+- **D9 邮件文字**照协调者给的原句，中文在前、英文接在同一条告警说明后面（协调者决定，2027-01-02；规矩是中英文一起写、一起测）：“Someone submitted a post or a profile for your review. This is not an outage. Open blog.curryxu.com/write/admin to see it.”。只改 `deploy/cfn/base.yaml` 的告警说明和部署手册；`base` 栈流水线不部署，站长自己运行一次 `deploy/deploy.sh infra`，夜里不做。没运行时邮件还是旧文字，别的不受影响。
 - **D11 实施时补的细节** —— 协调者决定（2027-01-02 同意；先由 Agent 提出）：
   - 对照只对改过的那一项写「现在公开的是……」，主页地址不列（它改不了）。
   - 通过资料失败的说明写在那一项里（确认框关掉）；退回失败的留在对话框里，原因不丢。成功与「已经不在等待」写在列表上方，焦点落到这句上。

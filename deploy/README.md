@@ -585,7 +585,7 @@ aws ssm get-parameter --region ap-southeast-1 --name /curryxu-blog/author-accoun
 
 ## 待审核提醒
 
-有人提交文章或资料等审核时，站长会收到一封主题里带 `curryxu-blog-review-waiting` 的告警邮件。**这是有内容等你审核，不是网站故障。** 邮件里的说明是「有人提交了文章或资料，等你审核。这不是网站故障。请打开 blog.curryxu.com/write/admin 查看。」，没有标题、正文、笔名、简介和写作者的信息；邮件带有 AWS 告警固定的账号编号和控制台链接，不要转给别人。改笔名或简介需要站长通过时，发的也是这封邮件。
+有人提交文章或资料等审核时，站长会收到一封主题里带 `curryxu-blog-review-waiting` 的告警邮件。**这是有内容等你审核，不是网站故障。** 邮件里的说明先中文后英文：「有人提交了文章或资料，等你审核。这不是网站故障。请打开 blog.curryxu.com/write/admin 查看。」“Someone submitted a post or a profile for your review. This is not an outage. Open blog.curryxu.com/write/admin to see it.”，没有标题、正文、笔名、简介和写作者的信息；邮件带有 AWS 告警固定的账号编号和控制台链接，不要转给别人。改笔名或简介需要站长通过时，发的也是这封邮件。
 
 它由 `base` 栈里的两个资源实现：指标过滤器 `ReviewSubmittedFilter` 数后端日志里 `message` 恰为 `review_submitted` 的行，告警 `AlarmReviewWaiting` 发到其他告警共用的主题。只在告警响起时发信，恢复时不发。
 
