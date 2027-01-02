@@ -9,6 +9,11 @@ export const isPublishedToo = (
   profile: ReviewedProfile | null | undefined,
 ): profile is ReviewedProfile => !!profile && (profile.first || profile.changed)
 
+/** What to point out about a pen name: one line at most, as mixed alphabets say more than rare
+ * letters do (design D33 of add-profile-review). */
+export const nameNote = (profile: { mixedScripts: boolean; uncommonLetters: boolean }) =>
+  profile.mixedScripts ? 'mixedScripts' : profile.uncommonLetters ? 'uncommonLetters' : null
+
 /**
  * What approving the post makes public besides it: the site owner approves only what stands here.
  * All of it is a stranger's words, shown as text and set apart.
@@ -16,12 +21,7 @@ export const isPublishedToo = (
 export default function PublishedProfile({ profile }: { profile: ReviewedProfile }) {
   const t = useAdminText()
   const { current } = profile
-  // One line at most: letters of two alphabets say more about the name than rare ones.
-  const odd = profile.mixedScripts
-    ? 'mixedScripts'
-    : profile.uncommonLetters
-      ? 'uncommonLetters'
-      : null
+  const odd = nameNote(profile)
 
   return (
     <section className={`${styles.card} ${own.panel}`} aria-labelledby="published-too">

@@ -32,6 +32,7 @@ const profile = (over: Partial<PendingProfile> = {}): PendingProfile => ({
   seen: 'seen-1',
   proposedAt: '2027-01-01T04:00:00Z',
   mixedScripts: false,
+  uncommonLetters: false,
   ...over,
 })
 const post = (n: number, submittedAt: string, isUpdate = false): PendingReview => ({
@@ -386,6 +387,19 @@ describe('在待审核里处理资料修改', () => {
     expect(within(rows()[0]!).getByRole('button', { name: '通过' })).toBeEnabled()
   })
 
+  const UNCOMMON = '这个笔名用了少见的文字，看起来可能像别的名字。'
+  it.each([
+    ['只用了少见的文字', false, UNCOMMON, MIXED],
+    ['两样都是时只说混用', true, MIXED, UNCOMMON],
+  ])('少见文字的笔名 / %s，仍能通过', async (_, mixedScripts, shown, left) => {
+    profiles = [profile({ mixedScripts, uncommonLetters: true })]
+    await show()
+
+    expect(rows()[0]).toHaveTextContent(shown)
+    expect(rows()[0]).not.toHaveTextContent(left)
+    expect(within(rows()[0]!).getByRole('button', { name: '通过' })).toBeEnabled()
+  })
+
   it('带标签的简介 / 原样显示为文字', async () => {
     const bio = '<script>alert(1)</script>'
     profiles = [profile({ proposed: { name: '<b>林二</b>', bio } })]
@@ -464,9 +478,9 @@ describe('资料审核的中英文', () => {
       'Pen name',
       'Bio',
       'Readers now see “林一”',
-      'This pen name mixes letters from more than one alphabet. Letters that look the same may not be.',
+      'This pen name mixes letters from more than one alphabet. Some letters may look the same but be different characters.',
       'Return this profile?',
-      'The writer sees your reason and can change it and try again. What readers see stays as it is.',
+      'The author sees your reason and can change it and try again. What readers see stays as it is.',
       'Approve this profile?',
       'Readers will see the new pen name and bio.',
       'Something else is being done with this profile. Please try again shortly.',

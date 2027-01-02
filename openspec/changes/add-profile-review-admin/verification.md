@@ -216,3 +216,18 @@ GitHub（PR 65，`75fe2fb2`）：
 | `scripts/e2e.sh`，`open-writing-acceptance`、`blog-admin`、`profile-review`（先拿 `/tmp/curryxu-full-check.lock` 和 `/tmp/curryxu-e2e.lock`） | `26 passed, 1 skipped`（跳过的是四窗口那条） |
 
 GitHub：`6b9d1377` 的 ci 成功（run 53224727258）。PR 现在和 `main` 冲突，`4ae480b5` 及之后的提交**没有跑任何检查**；整套 `make check`、`make e2e` 没有在这些提交上跑过。
+
+## 合入上游之后（2027-01-02）
+
+- 依次 merge `add-profile-review`（`fe58d99b`，`8894a5f3`）、`add-blog-admin-web`（`f8ae3ef8`，`b96544d7`）、`origin/main`（`cbd40484`，`33995ae4`）。文本冲突只有接口客户端的导出文件，用 `make api-client` 重新生成；路由和导出两边都在。
+- 合并后 `tsc` 报 2 处、单元测试 2 条失败：`PendingProfile` 多了 `uncommonLetters`；英文混用字母那句换过；新检查要求后台英文一律叫 author。按 design D13 跟进。
+- 上游带进来的中英文字表检查（`message-tables.test.ts`）已经登记了后台的两张表。
+
+| 命令 | 结果 |
+|---|---|
+| `tsc --noEmit`、`eslint .`、`prettier --check src e2e` | 通过 |
+| `vitest run src/features/blog-admin src/lib/admin-api src/lib/api-client src/message-tables.test.ts` | 13 个文件 `558 passed` |
+| 资料审核、审核详情、后台权限、总后台、作者相关的后端测试（8 个文件） | `316 passed` |
+| `make api-contract`、`openspec validate --strict` | 通过 |
+
+浏览器测试与整套检查交给 GitHub。

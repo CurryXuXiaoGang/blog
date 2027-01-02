@@ -212,6 +212,7 @@ describe.each(LANGS)('后台的中英文界面（%s）', (language) => {
     seen: 'seen',
     proposedAt: '2027-01-01T03:00:00Z',
     mixedScripts: true,
+    uncommonLetters: false,
     ...over,
   })
 

@@ -21,8 +21,8 @@
 - **D2 两个列表在网页里合并**：第 p 页取两边各自最早的 p×10 项（每次最多 50），合起来按时间排，取第 p 段；总数相加。相同时间文章在前 —— 备选：服务端加合并接口（改两份现有契约）—— Agent 自定。作者上限 200，量很小。
 - **D3 `GET /api/v1/admin/site` 加 `pendingProfiles`**，导航和写作页的数字是两者之和 —— 沿用 `6c7f81de` —— Agent 自定。
 - **D4（取消）** 审核页与它的确认框归 `add-profile-review`。
-- **D5 报错与结果的文字**（协调者决定，2027-01-02；主人看过之前都算草稿，集中放在后台的 `messages.ts`）：单独审资料得到 `review_gone`（作者又改了、别处已处理过、作者退出，接口分不出来），和决定没有回音、重读发现已经不在，都写「这份资料已经不在等待审核了：可能作者改过，也可能已经处理过。」/ “This profile is no longer waiting. The writer may have changed it, or it may already have been handled.”，然后重读列表：同一个人还有一份在等就照新的显示，没有就消失；通过、退回一样，不说有没有做成。没有回音、重读后还在的：「没有通过成功，请重试。」/ “It wasn’t approved. Please try again.”，退回沿用「没有退回成功，请重试。」。429、`name_taken`、对照用的笔名、简介、「没有填」「现在公开的是……」照 `add-profile-review` design 的两张文字表。`profile_changed` 只在审核文章时有，归 `add-profile-review`。
-- **D10 表里没有的几句**（协调者决定，2027-01-02）：标签「改了资料」/ “Profile changes”；按钮「通过」/ “Approve”；通过确认框「通过这份资料？」/ “Approve this profile?”，改了笔名写「读者会看到新的笔名和简介。」/ “Readers will see the new pen name and bio.”，只改简介写「读者会看到新的简介。」/ “Readers will see the new bio.”；退回确认框「退回这份资料？」/ “Return this profile?”，说明「作者会看到你写的原因，可以改好再提交。读者看到的内容不变。」/ “The writer sees your reason and can change it and try again. What readers see stays as it is.”；成功「已通过。」/ “Approved.”，退回沿用「已退回。」。
+- **D5 报错与结果的文字**（协调者决定，2027-01-02；主人看过之前都算草稿，集中放在后台的 `messages.ts`）：单独审资料得到 `review_gone`（作者又改了、别处已处理过、作者退出，接口分不出来），和决定没有回音、重读发现已经不在，都写「这份资料已经不在等待审核了：可能作者改过，也可能已经处理过。」/ “This profile is no longer waiting. The author may have changed it, or it may already have been handled.”，然后重读列表：同一个人还有一份在等就照新的显示，没有就消失；通过、退回一样，不说有没有做成。没有回音、重读后还在的：「没有通过成功，请重试。」/ “It wasn’t approved. Please try again.”，退回沿用「没有退回成功，请重试。」。429、`name_taken`、对照用的笔名、简介、「没有填」「现在公开的是……」照 `add-profile-review` design 的两张文字表。`profile_changed` 只在审核文章时有，归 `add-profile-review`。
+- **D10 表里没有的几句**（协调者决定，2027-01-02）：标签「改了资料」/ “Profile changes”；按钮「通过」/ “Approve”；通过确认框「通过这份资料？」/ “Approve this profile?”，改了笔名写「读者会看到新的笔名和简介。」/ “Readers will see the new pen name and bio.”，只改简介写「读者会看到新的简介。」/ “Readers will see the new bio.”；退回确认框「退回这份资料？」/ “Return this profile?”，说明「作者会看到你写的原因，可以改好再提交。读者看到的内容不变。」/ “The author sees your reason and can change it and try again. What readers see stays as it is.”；成功「已通过。」/ “Approved.”，退回沿用「已退回。」。
 - **D6 混用字母的提示只提示不拦**，文字用上表的「混用字母」一行 —— 协调者决定。
 - **D7 通过与退回资料都弹确认框** —— design §6，Agent 自定。
 - **D8 待办的 `profiles`**：字段照 curryxu 的约定（协调者决定）`penName`、`proposedPenName`（只改了简介就和现在的一样）、`submittedAt`；和后台列表同一个查询，最多 50 条；类型从字符串表改为这三个字段，名字不变 —— 协调者决定。
@@ -34,6 +34,7 @@
   - 后台概况里没有 `pendingProfiles`（旧接口）时按 0 算。
   - 别处引用的两个测试随合并调整：分页的两条改为按「取到第 p 页为止」的读法造数据；名单类两条补上资料审核的地址和 `profile_rate` 计数器。
 - **D12 审核页和列表是同一套文字和样子**：两处的笔名、简介、「没有填」「现在公开的是……」、混用字母、重名各只留一份文字（键名用审核页的）；新旧对照用同一个组件 `ProfileField`；混用字母的提示框、对照小字的颜色照审核页；作者写的字在两处都保留换行 —— 一份只改一处，两处不会走样；「要一致、别写两份」是协调者决定，怎么合是 Agent 自定。
+- **D13 合入上游后的两处跟进**（2027-01-02）：少见文字的笔名在「待审核」里和审核页一样提示，只提示一句、混用字母优先，两处共用一个判断 —— 提示与优先次序是协调者决定（`add-profile-review` design D33），两处一致是协调者决定（D12）。D5、D10 英文里的 writer 改为 author：上游的检查要求后台英文里写文章的人一律叫 author —— Agent 照现有规矩改，中文不变。
 
 **锁、日志**：不新增。
 

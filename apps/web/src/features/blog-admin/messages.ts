@@ -236,10 +236,10 @@ export const en: Record<AdminKey, string> = {
   approveBio: 'Readers will see the new bio.',
   returnProfileTitle: 'Return this profile?',
   returnProfileExplained:
-    'The writer sees your reason and can change it and try again. What readers see stays as it is.',
+    'The author sees your reason and can change it and try again. What readers see stays as it is.',
   profileApproved: 'Approved.',
   profileGone:
-    'This profile is no longer waiting. The writer may have changed it, or it may already have been handled.',
+    'This profile is no longer waiting. The author may have changed it, or it may already have been handled.',
   profileBusy: 'Something else is being done with this profile. Please try again shortly.',
   approveProfileFailed: 'It wasn’t approved. Please try again.',
 }

@@ -14,6 +14,7 @@ import own from './blog-admin.module.css'
 import { reasonProblem } from './failureKey'
 import type { AdminKey } from './messages'
 import ProfileField from './ProfileField'
+import { nameNote } from './PublishedProfile'
 import { stillWaits } from './readPending'
 import ReasonDialog from './ReasonDialog'
 import { useAdminText } from './useAdminText'
@@ -105,6 +106,7 @@ export default function ProfileRow({ profile, read, api, authUrl, onDecided }: P
   }
 
   const identity = failure && isIdentityFailure(failure)
+  const note = nameNote(profile)
   const notice = (newTab: boolean) =>
     failure && (
       <AuthNotice
@@ -133,7 +135,7 @@ export default function ProfileRow({ profile, read, api, authUrl, onDecided }: P
           />
           <ProfileField label="bio" next={proposed.bio} now={current.bio} />
         </dl>
-        {profile.mixedScripts && <p className={styles.tip}>{t('mixedScripts')}</p>}
+        {note && <p className={styles.tip}>{t(note)}</p>}
         {failure && identity && asking !== 'return' && notice(false)}
         {failure && !identity && asking !== 'return' && (
           <p role="alert" className={`${styles.text} ${styles.failure}`}>
