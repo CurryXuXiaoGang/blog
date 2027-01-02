@@ -4,19 +4,26 @@ from __future__ import annotations
 
 import logging
 from asyncio import sleep
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Callable, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.content.author_data import export, repositories
+from app.content.author_data.downloads import ExportCounts
 from app.content.author_data.schemas import MyData
 from app.content.media.models import Media
 from app.content.media.service import RECOVERY, object_key, trash_key
 from app.content.review.repositories import delete_reviews_of
 from app.core.account_events import AccountCleanup
-from app.core.errors import ConflictError, ForbiddenError, TooManyRequestsError
-from app.core.quota import ByteBudget, KeyedWindowCounter
+from app.core.errors import (
+    ConflictError,
+    DomainError,
+    ForbiddenError,
+    TooManyRequestsError,
+)
+from app.core.quota import ByteBudget
 from app.core.readers import begin_write, lock_account
 from app.core.storage import ObjectStorage, StorageUnavailable
 from app.core.writers import KEPT_OWNER, REMOVED_OWNER, forget_stop, lock_member
@@ -91,20 +98,61 @@ def _refuse_marker(owner_id: str | None) -> None:
         raise ForbiddenError("该账号不能写作", extra={"code": "not_author"})
 
 
-def _export_limit(wait: int) -> TooManyRequestsError:
+def _export_limit(wait: int, *, spent: bool) -> TooManyRequestsError:
+    if spent:
+        return TooManyRequestsError(
+            "这份导出已被请求 30 次，24 小时内的 3 次导出也已用完",
+            wait,
+            extra={"code": "export_spent"},
+        )
     return TooManyRequestsError("24 小时内最多导出 3 次", wait, extra={"code": "export_limit"})
+
+
+class _RangeRefused(DomainError):
+    status_code = 416
+
+    def __init__(self, length: int) -> None:
+        super().__init__(
+            "请求的范围超出文件大小",
+            headers={"Content-Range": f"bytes */{length}"},
+            extra={"code": "range_not_satisfiable"},
+        )
+
+
+async def _content(
+    session: AsyncSession, owner_id: str | None
+) -> tuple[list[export.Document], Sequence[Media]]:
+    texts = export.documents(
+        await repositories.export_posts(session, owner_id),
+        await repositories.export_working_copies(session, owner_id),
+        await repositories.export_profile(session, owner_id),
+    )
+    return texts, await repositories.export_media(session, owner_id)
 
 
 async def my_data(
     session: AsyncSession,
     storage: ObjectStorage,
-    counts: KeyedWindowCounter,
+    counts: ExportCounts,
     now: datetime,
     owner_id: str | None,
 ) -> MyData:
     """What the page asks before it offers the download, which the browser opens by itself."""
     _refuse_marker(owner_id)
-    images = await repositories.export_media(session, owner_id)
+    key = _export_key(owner_id)
+    wait = counts.wait(key, now)
+    spent = False
+    # with nothing left and nothing open, what the content is makes no difference
+    if wait and counts.open(key, now):
+        texts, images = await _content(session, owner_id)
+        digest = export.digest(texts, images)
+        # used up, but the last one may still be had again: the page must not say otherwise
+        if counts.held(key, digest, now):
+            wait = 0
+        else:
+            spent = counts.spent(key, digest, now)
+    else:
+        images = await repositories.export_media(session, owner_id)
     await session.close()  # no connection is held while the storage answers
     available = True
     if images:
@@ -114,38 +162,75 @@ async def my_data(
             available = False
     return MyData(
         is_owner=owner_id is None,
-        retry_after_seconds=counts.wait(_export_key(owner_id), now),
+        retry_after_seconds=wait,
         images_available=available,
+        download_spent=spent,
     )
+
+
+@dataclass(frozen=True)
+class Export:
+    etag: str
+    length: int | None  # of the whole archive
+    ranged: bool  # whether parts of it are given
+    span: tuple[int, int] | None  # the first and last byte `stream` holds, when not all of them
+    stream: AsyncGenerator[bytes]
 
 
 async def export_content(
     session: AsyncSession,
     storage: ObjectStorage,
     memory: ByteBudget,
-    counts: KeyedWindowCounter,
-    now: datetime,
+    counts: ExportCounts,
+    clock: Callable[[], datetime],
     owner_id: str | None,
-) -> AsyncGenerator[bytes]:
+    *,
+    size_only: bool,
+    range_header: str | None,
+    if_range: str | None,
+) -> Export:
     """The writer's own content as a ZIP. Everything that can refuse does so here, before the
-    first byte; only an export that starts is counted."""
+    first byte; only an export that starts is counted, once however often it is asked for."""
     _refuse_marker(owner_id)
     key = _export_key(owner_id)
-    if wait := counts.wait(key, now):
-        raise _export_limit(wait)
-    texts = export.documents(
-        await repositories.export_posts(session, owner_id),
-        await repositories.export_working_copies(session, owner_id),
-        await repositories.export_profile(session, owner_id),
-    )
-    images = await repositories.export_media(session, owner_id)
+    now = clock()
+    # refused before anything is read: with nothing open, no content could be had again
+    if (wait := counts.wait(key, now)) and not counts.open(key, now):
+        raise _export_limit(wait, spent=False)
+    texts, images = await _content(session, owner_id)
     await session.close()  # a slow download must not keep a connection
-    if images:
+    digest = export.digest(texts, images)
+    now = clock()
+    if counts.held(key, digest, now) is None and (wait := counts.wait(key, now)):
+        raise _export_limit(wait, spent=counts.spent(key, digest, now))
+    if images and size_only:
+        # no bytes are wanted, so none are read
+        if not await storage.exists(object_key(images[0])):
+            raise StorageUnavailable
+    elif images:
         async with export.image_bytes(storage, memory, images[0]):
             pass
-    if wait := counts.take(key, now):  # others of this account may have started meanwhile
-        raise _export_limit(wait)
-    return export.zip_stream(texts, images, storage, memory, now)
+    # read after the waits, and nothing is awaited from here on: requests that came together
+    # find the one the first of them opened
+    now = clock()
+    at = counts.held(key, digest, now) or now
+    etag = f'"{digest[:32]}-{int(at.timestamp())}"'
+    length = export.length(texts, images)
+    ranged = export.ranged(length)
+    span = None
+    # a range of another version would be spliced onto what the caller already has
+    if not size_only and length is not None and ranged and if_range in (None, etag):
+        try:
+            span = export.byte_range(range_header, length)
+        except export.RangeNotSatisfiable:
+            raise _RangeRefused(length) from None
+    claimed = counts.claim(key, digest, now, spend=not size_only)
+    if isinstance(claimed, int):  # others of this account may have started meanwhile
+        raise _export_limit(claimed, spent=counts.spent(key, digest, now))
+    stream = export.zip_stream(texts, images, storage, memory, claimed)
+    if span:
+        stream = export.part_of(stream, *span)
+    return Export(etag, length, ranged, span, stream)
 
 
 async def _move_away(storage: ObjectStorage, media: Media, now: datetime) -> bool:

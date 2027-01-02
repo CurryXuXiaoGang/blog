@@ -208,7 +208,12 @@ async def test_写作接口只对作者开放__权限表逐格(
     mine = {(method, path) for method, path in operations if _is_my_data(path)}
     writing = operations - reviews - mine
     # so that finding nothing cannot pass
-    assert mine == {("GET", _MY_DATA), ("GET", f"{_MY_DATA}/export"), ("POST", f"{_MY_DATA}/leave")}
+    assert mine == {
+        ("GET", _MY_DATA),
+        ("GET", f"{_MY_DATA}/export"),
+        ("HEAD", f"{_MY_DATA}/export"),
+        ("POST", f"{_MY_DATA}/leave"),
+    }
     assert {("POST", f"{_POSTS}/{{post_id}}/{name}") for name in ("submit", "publish")} <= writing
     assert reviews
 
@@ -224,7 +229,9 @@ async def test_写作接口只对作者开放__权限表逐格(
                 # let in, whatever the route then says about a request with nothing in it
                 assert status not in (401, 403), (operation, status, code)
             else:
-                assert (status, code) == cell, operation
+                # an answer to HEAD has no body, so no code to read
+                expected = (cell[0], None) if operation[0] == "HEAD" else cell
+                assert (status, code) == expected, operation
     # no request had anything to store, and asking leaves nothing behind
     assert await stored_rows(db_session) == before
 
