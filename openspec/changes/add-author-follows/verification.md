@@ -233,6 +233,7 @@ PostgreSQL 16.16 容器。200 位作者（含账号编号为空的站长）、50
 | 你点赞、收藏或关注后，博客会保存账号编号、点赞、收藏、关注和昵称。点赞、收藏、关注和昵称可以导出成一个 JSON 文件，也可以把这些数据全部删除。 | Once you like or favorite a post or follow an author, the blog keeps your account ID, likes, favorites, follows and nickname. You can export your likes, favorites, follows and nickname as a JSON file, or delete all of it. | /me「我的数据」，名单读成功过 |
 | 你的点赞、收藏、关注和昵称会马上删除，不能恢复。数据库备份里的副本会在 7 天后清除。你在 curryxu.com 的账号不受影响。 | Your likes, favorites, follows and nickname are deleted right away and can’t be restored. Copies in database backups are gone after 7 days. Your curryxu.com account stays as it is. | 点「删除我的数据」后的确认 |
 | 已删除你的点赞、收藏、关注和昵称 | Your likes, favorites, follows and nickname have been deleted | 删除完成 |
+| 你的点赞、收藏、关注和昵称不受影响，可以在「我的」页面导出或删除。别人对你的关注会删除。 | Your likes, favorites, follows and nickname aren’t affected; you can export or delete them on “My page”. Other people’s follows of you will be deleted. | 退出写作页（/write/data），关注开着时；还能再写、写作关着、被停写三种情况都是这一句。读不到开没开时写原来的句子 |
 
 ### 后续修改（2027-01-02，提交 `c4cb698c`、`e413ea55`、`ae160981`、`791096ac`）
 
@@ -490,3 +491,36 @@ PR 66 归档的清单没有这张表，以这里为准。栏目照它的写法�
 ### 合并后的端到端
 
 `make e2e E2E_ARGS="e2e/follows.spec.ts e2e/author-data.spec.ts"`，一次，代码是 `549c8019`（未提交的只有本文件）：69 passed、4 skipped（只在 `SCREENSHOTS=1` 时跑的截图），退出 0。测试与产品代码都没有改。
+
+## 终审修正与退出写作页的一句话（2027-01-02）
+
+### 终审（4912854a..74327dc2）要求的修正
+
+| 项 | 处理 |
+|---|---|
+| 归档后 taxonomy「分类导航」与「喜欢」页签相反 | 加 MODIFIED delta（`887fe46f`）；post-reading「作者卡片」的键盘次序同样矛盾，一并加；reader-data「只公开昵称」补上关注与取消关注（现有用例 `test_只读不建读者资料__第一次关注建一行且取消更新昵称` 已证明行为）。design D38 |
+| deploy/README 与 design「单独上线」写开关关着时 `/me` 不变 | 改为照实写读关注名单慢或失败时看到什么（`0f7ffaf8` 与 `887fe46f`） |
+| `test_author_and_reader.py` 的过时注释 | `55112d0a` |
+| design D4 的表被空行断开 | `887fe46f` |
+
+### 退出写作页（tasks 2.4，design D39、D40）
+
+先红（改产品代码前）：
+
+- `vitest run src/app/write/data src/features/author-data`：10 failed、111 passed（开着时仍是原句；页面没有把开没开传给面板）。
+- `make e2e E2E_ARGS="e2e/author-data.spec.ts"`（`74327dc2` 上，未提交的是规格文档与这份端到端）：3 failed、8 passed，失败的是三种情况的「中英文与两种宽度」，句子仍是原文。
+
+后端的数据结果原来没有用例盖住「停写者删除全部内容」和「本人自己的关注还在、导出里看得到」，补了 `test_退出页写清楚后果__本人的关注留着别人的删掉`（还能再写、写作关着、被停写，各配两种选择）。产品代码没改，所以一写就通过；把退出时删关注的语句临时改成删全部关注，6 条都失败，已还原。
+
+后通过（代码是 `79342e01` 加本次网页改动）：
+
+| 命令 | 结果 |
+|---|---|
+| `vitest run --maxWorkers=2` 的 `src/app/write/data`、`features/author-data`、`features/post-authoring`、`src/lib` | 53 个文件、2666 passed |
+| `pytest` 的 `test_author_leave`、`test_author_and_reader`、`test_author_gone`、`test_follows`、`test_reader_data` | 271 passed |
+| `tsc --noEmit`；改过文件的 eslint、prettier；`ruff check`、`ruff format --check`、`mypy .` | 通过（282 个文件） |
+| `make e2e E2E_ARGS="e2e/author-data.spec.ts e2e/follows.spec.ts"` | 69 passed、4 skipped（只在 `SCREENSHOTS=1` 时跑的截图），退出 0。退出页中英文在 320、390、1280px 都逐字核对且无横向滚动 |
+| `openspec validate add-author-follows --strict` | valid |
+
+读不到开没开时写原句只由 Vitest 证明（端到端的栈读得到）。
+
