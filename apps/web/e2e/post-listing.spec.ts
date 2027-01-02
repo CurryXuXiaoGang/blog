@@ -581,6 +581,8 @@ const ONE: SeedPost = {
 
 const bylineOf = (item: Locator) => item.locator('a[href^="/authors/"]')
 const tagsOf = (item: Locator) => item.locator('a[href^="/tags?"]')
+/** The small ground a tag's name stands on; the link around it is the tap area. */
+const groundOf = (tag: Locator) => tag.locator('span')
 /** The elements an item is made of: title, summary and, if there is anything for it, the rest. */
 const partsOf = (item: Locator) =>
   item.evaluate((el) => [...el.children].map((child) => child.tagName))
@@ -908,7 +910,7 @@ for (const scheme of SCHEMES) {
       [tagsOf(item), colour.muted],
     ] as const
 
-    await expect(tagsOf(item)).toHaveCSS('background-color', colour.surfaceWarm)
+    await expect(groundOf(tagsOf(item))).toHaveCSS('background-color', colour.surfaceWarm)
     for (const [link, text] of links) {
       await expect(link).toHaveCSS('text-decoration-line', 'none')
       await expect(link).toHaveCSS('color', text)
@@ -930,16 +932,6 @@ for (const scheme of SCHEMES) {
     }
   })
 }
-
-test('链接可辨识 / 文章页上的作者名不在例外内', async ({ page }) => {
-  seedPosts([ONE])
-  await page.goto('/posts/first/')
-  await moveMouseAway(page)
-  await expect(page.locator('article header').getByRole('link', { name: 'curry' })).toHaveCSS(
-    'text-decoration-line',
-    'underline',
-  )
-})
 
 // ─── 列表接口跨站读取 ──────────────────────────────────────────────────────────
 

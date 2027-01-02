@@ -1,6 +1,6 @@
 /**
  * e2e tests for what stands beside an article, the author card and the table of contents, and
- * for the line under its title (post-reading).
+ * for the line under its title (post-reading; site-shell / 链接可辨识).
  */
 import AxeBuilder from '@axe-core/playwright'
 import { test, expect, type Locator, type Page } from '@playwright/test'
@@ -27,7 +27,14 @@ test.afterEach(() => {
   clearAuthors()
 })
 
-type Seed = { name?: string; bio?: string; body?: string; posts?: number; views?: number }
+type Seed = {
+  name?: string
+  bio?: string
+  body?: string
+  posts?: number
+  views?: number
+  tags?: string[]
+}
 
 /**
  * An author with `posts` published posts alike, the one at /posts/a/ among them, read `views`
@@ -35,13 +42,14 @@ type Seed = { name?: string; bio?: string; body?: string; posts?: number; views?
  * owner is already called curry.
  */
 function seed(author: Seed = {}): void {
-  const { name = 'carol', bio = BIO, body = WITH_TOC, posts = 1, views = 12345 } = author
+  const { name = 'carol', bio = BIO, body = WITH_TOC, posts = 1, views = 12345, tags } = author
   seedAuthor({ userId: AUTHOR, handle: 'someone', name, bio })
   seedPosts(
     Array.from({ length: posts }, (_, i) => ({
       slug: i ? `a-${i}` : 'a',
       title: `示例 ${i}`,
       body,
+      tags,
       userId: AUTHOR,
       publishedAt: new Date(Date.UTC(2026, 10, 28 - i)).toISOString(),
     })),
@@ -68,6 +76,11 @@ async function box(locator: Locator) {
   expect(result).not.toBeNull()
   return result!
 }
+
+/** The link of a tag under the title; what is seen of it is the ground in it. */
+const tagLink = (page: Page, name: string) =>
+  page.locator('article header').getByRole('link', { name, exact: true })
+const groundOf = (tag: Locator) => tag.locator('span')
 
 const noPageScroll = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)
@@ -586,6 +599,79 @@ test('文章目录 / 看到哪一节就标哪一节：小节的竖线也在卡�
   }
 })
 
+/** The title row stands at the very top of the box, and is what a press there meets. */
+async function expectTitleRowOnTop(page: Page): Promise<number> {
+  const frame = await box(toc(page))
+  const row = await box(titleRow(page))
+  // Just inside the box's border of 1px, and as wide as the box.
+  expect(Math.abs(row.y - frame.y - 1)).toBeLessThanOrEqual(1)
+  expect(Math.abs(row.x - frame.x - 1)).toBeLessThanOrEqual(1)
+  expect(Math.abs(row.width - frame.width + 2)).toBeLessThanOrEqual(1)
+  const met = await titleRow(page).evaluate((el) => {
+    const { left, right, top, bottom } = el.getBoundingClientRect()
+    // Off the rounded corners, which take no press.
+    return [left + 1, left + 20, (left + right) / 2, right - 20].flatMap((x) =>
+      [top + 12, bottom - 2].map((y) => el.contains(document.elementFromPoint(x, y))),
+    )
+  })
+  expect(met).not.toContain(false)
+  const surface = await card(page).evaluate((el) => getComputedStyle(el).backgroundColor)
+  await expect(titleRow(page)).toHaveCSS('background-color', surface)
+  await expect(titleRow(page)).toHaveCSS('box-shadow', 'none')
+  return row.y + row.height
+}
+
+for (const height of [800, 500]) {
+  test(`文章目录 / 很长的目录：标题行留在框的最上面，能点收起 — 高 ${height}px`, async ({
+    page,
+  }) => {
+    seed({ body: MANY })
+    await page.setViewportSize({ width: 1280, height })
+    await page.goto('/posts/a/')
+    await scrollToHeading(page, '第 35 节')
+    await expect(currentItem(page)).toHaveText(['第 35 节'])
+    await twoFrames(page)
+
+    const rowEnd = await expectTitleRowOnTop(page)
+    expect((await box(currentItem(page))).y).toBeGreaterThanOrEqual(rowEnd)
+
+    await toc(page).evaluate((el) => el.scrollTo(0, el.scrollHeight))
+    await expect(tocLinks(page).last()).toBeInViewport()
+    await expectTitleRowOnTop(page)
+
+    const words = titleRow(page).getByText('目录', { exact: true })
+    const before = await box(words)
+    const pageAt = await page.evaluate(() => window.scrollY)
+    await titleRow(page).getByText('收起', { exact: true }).click()
+    await expect(tocLinks(page)).toHaveCount(0)
+    expect(await titleWords(page)).toEqual(['目录', '展开'])
+    expect(await box(words)).toEqual(before)
+    expect(await page.evaluate(() => window.scrollY)).toBe(pageAt)
+  })
+}
+
+test('文章目录 / 很长的目录：用 Tab、Shift+Tab 走到的项不被标题行盖住', async ({ page }) => {
+  seed({ body: MANY })
+  await page.setViewportSize({ width: 1280, height: 500 })
+  await page.goto('/posts/a/')
+  await tocLinks(page).nth(25).focus()
+  for (const [key, step] of [
+    ['Shift+Tab', -1],
+    ['Tab', 1],
+  ] as const) {
+    for (let i = 1; i <= 20; i++) {
+      await page.keyboard.press(key)
+      const link = tocLinks(page).nth(step < 0 ? 25 - i : 5 + i)
+      await expect(link).toBeFocused()
+      const frame = await box(toc(page))
+      const row = await box(titleRow(page))
+      const item = await box(link)
+      expect(item.y, `${key} ${i}`).toBeGreaterThanOrEqual(row.y + row.height)
+      expect(item.y + item.height, `${key} ${i}`).toBeLessThanOrEqual(frame.y + frame.height)
+    }
+  }
+})
+
 test('文章目录 / 很长的目录：第 35 项在目录框里看得见，页面没有被带着滚', async ({ page }) => {
   seed({ body: MANY })
   await page.setViewportSize({ width: 1280, height: 800 })
@@ -644,6 +730,61 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(currentItem(page), `${width}`).toHaveText(['第三节'])
       expect(await seriousViolations(page), `${width}`).toEqual([])
     }
+  })
+}
+
+// ─── 键盘次序 ──────────────────────────────────────────────────────────────────
+
+for (const locale of ['zh-CN', 'en-US']) {
+  test.describe(`文章页右栏 / 键盘次序 — ${locale}`, () => {
+    test.use({ locale })
+
+    test('1280px：互动栏、标题区、正文、右栏，最后是相关文章与上下篇', async ({ page }) => {
+      seed({ posts: 4, tags: ['示例标签'], body: `[正文里的链接](/archive)\n\n${WITH_TOC}` })
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.goto('/posts/a/', { waitUntil: 'networkidle' })
+      await expect(page.getByRole('region', { name: /^(相关文章|Related posts)$/ })).toBeVisible()
+
+      const stops: [string, string][] = []
+      for (let i = 0; i < 100; i++) {
+        await page.keyboard.press('Tab')
+        const stop = await page.evaluate(() => {
+          const el = document.activeElement
+          if (!el || el === document.body) return null
+          const parts = {
+            rail: 'article > [role="group"]',
+            title: 'article header',
+            body: '[data-post-body]',
+            card: 'section[aria-labelledby^="about-author"]',
+            toc: '[data-toc-scroll]',
+            related: 'section[aria-labelledby="related-posts"]',
+            neighbours: 'article nav',
+          }
+          const part = Object.entries(parts).find(([, selector]) => el.closest(selector))
+          return [part?.[0] ?? '', el.textContent ?? ''] as [string, string]
+        })
+        if (!stop) break
+        if (stop[0]) stops.push(stop)
+      }
+
+      const order = stops.map(([part]) => part)
+      expect(order.filter((part, i) => part !== order[i - 1])).toEqual([
+        'rail',
+        'title',
+        'body',
+        'card',
+        'toc',
+        'related',
+        'neighbours',
+      ])
+      const wordsOf = (wanted: string) =>
+        stops.filter(([part]) => part === wanted).map(([, words]) => words)
+      expect(wordsOf('title')).toEqual(['carol', '示例标签'])
+      expect(wordsOf('body')).toEqual(['正文里的链接'])
+      expect(wordsOf('card')).toEqual(['carol'])
+      expect(wordsOf('toc')[0]).toMatch(/^(目录|Contents)/)
+      expect(wordsOf('toc').slice(1)).toEqual(SECTIONS)
+    })
   })
 }
 
@@ -718,7 +859,7 @@ for (const [locale, minutes] of [
   test.describe(`文章页标题区 / 次序与标签的位置 — ${locale}`, () => {
     test.use({ locale })
 
-    for (const width of [1280, 320]) {
+    for (const width of locale === 'en-US' ? [1280, 390, 320] : [1280, 320]) {
       test(`${width}px`, async ({ page }) => {
         // No user id: the site owner, who is called curry.
         seedPosts([
@@ -758,18 +899,141 @@ for (const [locale, minutes] of [
         const title = await box(page.locator('h1'))
         expect(Math.abs(boxes[0]!.x - title.x)).toBeLessThanOrEqual(1)
 
-        const tag = await box(line.getByRole('link', { name: '软件' }))
+        const tag = tagLink(page, '软件')
+        const ground = await box(groundOf(tag))
         const first = boxes[0]!
-        if (width === 320) {
-          expect(tag.y).toBeGreaterThanOrEqual(first.y + first.height - 1)
-          expect(Math.min(tag.width, tag.height)).toBeGreaterThanOrEqual(44)
+        if (width < 640) {
+          // A line of its own, however much room the line above has left.
+          const area = await box(tag)
+          for (const part of boxes) expect(area.y).toBeGreaterThanOrEqual(part.y + part.height - 1)
+          expect(Math.min(area.width, area.height)).toBeGreaterThanOrEqual(44)
+          expect(Math.abs(ground.x - title.x)).toBeLessThanOrEqual(1)
         } else {
-          expect(Math.abs(tag.y + tag.height / 2 - (first.y + first.height / 2))).toBeLessThan(2)
+          const middle = first.y + first.height / 2
+          expect(Math.abs(ground.y + ground.height / 2 - middle)).toBeLessThan(2)
           const text = await box(body(page))
-          expect(Math.abs(tag.x + tag.width - (text.x + text.width))).toBeLessThanOrEqual(1)
+          expect(Math.abs(ground.x + ground.width - (text.x + text.width))).toBeLessThanOrEqual(1)
         }
         expect(await noPageScroll(page)).toBe(true)
       })
     }
   })
 }
+
+const LONG_TAGS = [1, 2, 3, 4, 5].map((n) => `示例标签${n}-${'w'.repeat(18)}`)
+
+for (const [what, tags] of [
+  ['两个标签', ['软件', '具身智能']],
+  ['五个长标签', LONG_TAGS],
+] as const) {
+  test(`文章页标题区 / 次序与标签的位置：${what}`, async ({ page }) => {
+    seed({ tags: [...tags] })
+    await page.goto('/posts/a/')
+    for (const width of [320, 390, 640, 1280]) {
+      await page.setViewportSize({ width, height: 800 })
+      const text = await box(body(page))
+      const grounds: Awaited<ReturnType<typeof box>>[] = []
+      for (const name of tags) grounds.push(await box(groundOf(tagLink(page, name))))
+      for (const { x, width: across } of grounds) {
+        expect(x, `${width}`).toBeGreaterThanOrEqual(text.x - 1)
+        expect(x + across, `${width}`).toBeLessThanOrEqual(text.x + text.width + 1)
+      }
+      if (width >= 640 && tags.length === 2) {
+        const last = grounds.at(-1)!
+        expect(Math.abs(last.x + last.width - text.x - text.width), `${width}`).toBeLessThan(1.01)
+      } else {
+        // Whichever line of tags it is, it starts where the title does.
+        const starts = grounds.filter((here, i) => i === 0 || here.y > grounds[i - 1]!.y + 1)
+        if (tags.length > 2) expect(starts.length, `${width}`).toBeGreaterThan(1)
+        for (const { x } of starts) expect(Math.abs(x - text.x), `${width}`).toBeLessThan(1.01)
+      }
+      expect(await noPageScroll(page), `${width}`).toBe(true)
+    }
+  })
+}
+
+// ─── 链接可辨识 ────────────────────────────────────────────────────────────────
+
+const PALETTE = {
+  light: {
+    fg: 'rgb(15, 16, 17)',
+    muted: 'rgb(107, 112, 120)',
+    surfaceWarm: 'rgb(243, 244, 245)',
+    accent: 'rgb(79, 106, 240)',
+  },
+  dark: {
+    fg: 'rgb(247, 248, 248)',
+    muted: 'rgb(138, 143, 152)',
+    surfaceWarm: 'rgb(35, 36, 39)',
+    accent: 'rgb(130, 150, 247)',
+  },
+}
+const TAG = '示例标签'
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`链接可辨识 / 文章页标题下与卡片里的作者名、标签 — ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme })
+    seed({ tags: [TAG] })
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/posts/a/', { waitUntil: 'networkidle' })
+    const colour = PALETTE[scheme]
+    const byline = page.locator('article header').getByRole('link', { name: 'carol' })
+    await expect(cardName(page)).toHaveCSS('font-weight', '600')
+    await expect(groundOf(tagLink(page, TAG))).toHaveCSS('background-color', colour.surfaceWarm)
+
+    for (const [link, text] of [
+      [byline, colour.muted],
+      [tagLink(page, TAG), colour.muted],
+      [cardName(page), colour.fg],
+    ] as const) {
+      // Nothing that answers to the pointer is at the very edge.
+      await page.mouse.move(0, 400)
+      await expect(link).toHaveCSS('text-decoration-line', 'none')
+      await expect(link).toHaveCSS('color', text)
+      await link.hover()
+      await expect(link).toHaveCSS('text-decoration-line', 'underline')
+      await expect(link).toHaveCSS('color', text)
+
+      await page.mouse.move(0, 400)
+      await expect(link).toHaveCSS('text-decoration-line', 'none')
+      // Away and back, so that it is the keyboard that brings the focus.
+      await link.focus()
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('Tab')
+      await expect(link).toBeFocused()
+      await expect(link).toHaveCSS('text-decoration-line', 'underline')
+      await expect(link).toHaveCSS('color', text)
+      await expect(link).toHaveCSS('outline-style', 'solid')
+      await expect(link).toHaveCSS('outline-width', '2px')
+      await expect(link).toHaveCSS('outline-color', colour.accent)
+    }
+  })
+}
+
+test('链接可辨识 / 文章页的标签与首页列表里的样子逐项相同', async ({ page }) => {
+  seed({ tags: [TAG] })
+  const lookOf = (tag: Locator) =>
+    tag.evaluate((link) =>
+      [link, link.querySelector('span')!].map((el) => {
+        const style = getComputedStyle(el)
+        return [
+          'color',
+          'background-color',
+          'border-radius',
+          'padding-left',
+          'padding-right',
+          'font-size',
+          'border',
+        ].map((name) => `${name}: ${style.getPropertyValue(name)}`)
+      }),
+    )
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/')
+    const listed = page.getByRole('main').getByRole('link', { name: TAG, exact: true })
+    await expect(listed).toHaveCount(1)
+    const expected = await lookOf(listed)
+    await page.goto('/posts/a/')
+    expect(await lookOf(tagLink(page, TAG)), `${width}`).toEqual(expected)
+  }
+})
