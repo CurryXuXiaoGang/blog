@@ -13,4 +13,4 @@
 ## 3. 验收与文档
 - [x] 3.1 端到端停写与恢复，别人打开作者页是 404（Req: 停掉与恢复写作、别人打开后台是不存在；Verify: Playwright）
 - [x] 3.2 部署手册「急的时候先做什么」加两句：停掉某一个人马上生效；关总开关要发一次版、大约 20 分钟（Req: 停掉与恢复写作；Verify: 查看 deploy/README.md）
-- [ ] 3.3 改产品基线能力地图与站长一栏，按当时主规格核对 MODIFIED，跑全量检查（Req: 后台的栏目；Verify: make check 与 make e2e） —— 能力地图与站长一栏已改、MODIFIED 已按归档后的主规格核对；`make check` 与完整 `make e2e` 待 GitHub
+- [x] 3.3 改产品基线能力地图与站长一栏，按当时主规格核对 MODIFIED，跑全量检查（Req: 后台的栏目；Verify: make check 与 make e2e） —— 能力地图与站长一栏已改、MODIFIED 已按归档后的主规格核对；GitHub 在 d3ca79ca 上整套过了；合入上游以后的整套由归档后这次推送的检查来验证，没过就不合并
