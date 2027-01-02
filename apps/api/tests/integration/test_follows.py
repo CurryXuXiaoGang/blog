@@ -564,6 +564,61 @@ async def test_只读不建读者资料__两个列表(
     assert await _rows(db_session, "readers") == 0
 
 
+async def test_关注只有本人知道__另一位读者的读取与取消和删除都碰不到(
+    postgres_url: str, db_session: AsyncSession, authors: dict[str, Post]
+) -> None:
+    app = build_app(
+        postgres_url,
+        author_profiles_enabled=True,
+        author_follows_enabled=True,
+        reactions_enabled=True,
+    )
+    other = _as(OTHER_READER)
+    rows = text(
+        "SELECT p.handle, f.created_at FROM author_follows f"
+        " JOIN author_profiles p ON p.id = f.author_id WHERE f.user_id = :user_id"
+    )
+
+    async def kept() -> dict[str, datetime]:
+        await db_session.rollback()
+        found = await db_session.execute(rows, {"user_id": READER})
+        return {handle: at for handle, at in found}
+
+    async with reader_client(postgres_url, app=app) as client:
+        for handle in ("linyi", "curry"):
+            assert (await _follow(client, handle)).status_code == 200
+        assert (await _follow(client, "curry", headers=other)).status_code == 200
+        mine = await kept()
+
+        for headers, handles, slugs in (
+            (other, ["curry"], ["owners"]),
+            ({}, ["curry", "linyi"], ["linyis", "owners"]),
+        ):
+            listed = (await client.get(_FOLLOWS, headers=headers)).json()
+            assert sorted(item["handle"] for item in listed["items"]) == handles
+            assert listed["total"] == len(handles)
+            feed = await _feed(client, headers=headers)
+            assert sorted(_slugs(feed)) == slugs
+            assert (feed["total"], feed["followed"]) == (len(slugs), len(handles))
+            exported = (await client.get("/api/v1/me/export", headers=headers)).json()
+            assert sorted(item["handle"] for item in exported["follows"]) == handles
+
+        assert (await _state(client, "linyi", headers=other)).json() == _NOBODY
+        assert (await _state(client, "curry", headers=other)).json() == _FOLLOWED
+        assert (await _state(client, "linyi")).json() == _FOLLOWED
+
+        # the second of these was never followed by the one who cancels
+        for handle in ("curry", "linyi"):
+            cancelled = await _follow(client, handle, following=False, headers=other)
+            assert cancelled.status_code == 200
+            assert await kept() == mine, handle
+
+        assert (await _follow(client, "curry", headers=other)).status_code == 200
+        assert (await client.delete("/api/v1/me/data", headers=other)).status_code == 204
+        assert await kept() == mine
+        assert await _rows(db_session) == 2
+
+
 def _keys(value: object) -> set[str]:
     if isinstance(value, dict):
         return set(value) | {key for item in value.values() for key in _keys(item)}

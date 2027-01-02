@@ -313,3 +313,24 @@ PostgreSQL 16.16 容器。200 位作者（含账号编号为空的站长）、50
 ### GitHub make-check 的一处失败
 
 `c812688d` 上网页 4498 passed、1 failed（1 次，派工会话从 CI 看到）：`src/message-tables.test.ts`，`followText.ts` 在 eslint 名单里却没登记进 `TABLES`。原因：PR 52 新加的这项检查合进来时没有在本机跑。现已登记三张表，key 前面带表名。`make check` 停在这一步，后面的 build 与 deploy-check 当时没跑到。
+
+## 「只认本人」补测试（独立复查第 2 轮，2027-01-02，代码在 `6adc035f`，产品代码没改）
+
+复查发现：`list_followed`、`is_following`、`remove_follow` 去掉 `user_id` 条件没有测试失败（测试里的另一位读者什么都没关注）。补 `test_follows.py::test_关注只有本人知道__另一位读者的读取与取消和删除都碰不到`：两位读者各有关注，比对名单、总数、状态、「喜欢」、导出、取消和删除自己的数据。
+
+逐处改坏、各跑一次、再还原；每次还原后 `git diff --exit-code -- apps/api/app` 退出 0。
+
+| 改坏处（去掉账号或范围条件） | 跑的测试 | 结果与失败的断言 |
+|---|---|---|
+| `list_followed` | 新用例 | 失败：乙的名单 `['curry', 'curry', 'linyi'] == ['curry']` |
+| `is_following` | 新用例 | 失败：乙读林一的状态 `following: True`，应为 `False` |
+| `remove_follow` | 新用例 | 失败：乙取消站长后，甲对站长的那一行没了 |
+| `count_followed` | 新用例 | 失败：乙的 `total` `3 == 1` |
+| `list_all` | 新用例 | 失败：乙的导出多出甲的两条 |
+| `content/repositories.py` 的 `followed_by` `EXISTS` | 新用例 | 失败：乙的「喜欢」`['linyis', 'owners'] == ['owners']` |
+| `_erase` 的删除语句不带范围 | 新用例 | 失败：乙删除自己的数据后，甲的关注全没了 |
+| `erase_follows` 传的范围改成所有账号 | 新用例 | 失败：同上 |
+| `erase_followers` 的作者范围改成所有作者 | `test_author_and_reader.py` | 2 失败、36 通过：「三方同时」与「按账号与作者的顺序锁住[退出写作]」里该留下的关注没了 |
+| `erase_followers` 的账号范围改成所有账号 | `test_author_and_reader.py` | 1 失败、37 通过：「三方同时」里丙被关注的那一行没了 |
+
+还原后：`pytest tests/integration/test_follows.py` 36 passed；`ruff check`、`ruff format --check`、`mypy` 干净。
