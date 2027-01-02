@@ -9,11 +9,11 @@
 - [x] 2.2 资料项的对照、通过、退回与提示，两个接口的对象放请求正文（Req: 在待审核里处理资料修改、资料审核的中英文；Verify: Vitest）
 
 ## 3. 验收
-- [ ] 3.1 四个窗口从提交到公开，另走资料通过与退回；要等 add-open-writing 合入（Req: 通过的文章所有人都看得到、在待审核里处理资料修改；Verify: Playwright）
+- [x] 3.1 四个窗口从提交到公开，另走资料通过与退回；要等 add-open-writing 合入（Req: 通过的文章所有人都看得到、在待审核里处理资料修改；Verify: Playwright）
 
 ## 4. 邮件与收尾
 - [x] 4.1 改提醒邮件文字和部署手册（Req: 有新提交时提醒站长；Verify: deploy/tests）
-- [ ] 4.2 改产品基线，按当时主规格核对 MODIFIED，跑全量检查（Req: 后台的栏目；Verify: make check 与 make e2e）
+- [x] 4.2 改产品基线，按当时主规格核对 MODIFIED，跑全量检查（Req: 后台的栏目；Verify: make check 与 make e2e）
 
 ## Workflow follow-up
 
