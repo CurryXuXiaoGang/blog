@@ -894,7 +894,7 @@ for (const locale of ['zh-CN', 'en-US']) {
         stops.filter(([part]) => part === wanted).map(([, words]) => words)
       expect(wordsOf('title')).toEqual(['carol', '示例标签'])
       expect(wordsOf('body')).toEqual(['正文里的链接'])
-      expect(wordsOf('card')).toEqual(['carol', expect.stringMatching(/^(关注|Follow)$/)])
+      expect(wordsOf('card')).toEqual(['carol', locale === 'zh-CN' ? '关注' : 'Follow'])
       expect(wordsOf('toc')[0]).toMatch(/^(目录|Contents)/)
       expect(wordsOf('toc').slice(1)).toEqual(SECTIONS)
     })

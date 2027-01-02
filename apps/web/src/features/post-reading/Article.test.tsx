@@ -786,10 +786,12 @@ describe('关注和取消关注 / 作者卡片上的位置', () => {
     ['接口说不能', { followable: false }, author],
     ['旧接口没有这一项', {}, author],
     ['作者已注销', { followable: true }, { name: '已注销的作者', handle: null, departed: true }],
+    ['文章没有署名', { followable: true }, null],
   ])('关注默认关闭 / 不留空位：%s', async (_, profile, by) => {
     const { container } = await renderWith(profile, by)
 
     expect(follow).not.toHaveBeenCalled()
+    expect(container.textContent).not.toContain('关注 ')
     for (const card of cards(container)) {
       expect(card.textContent).not.toContain('关注 ')
       for (const part of card.querySelectorAll('div')) expect(part).not.toBeEmptyDOMElement()

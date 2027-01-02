@@ -132,7 +132,7 @@ export default function FollowControl({ handle, takeFocus }: Props) {
             />
           </div>
         )}
-        {failure && (
+        {shown && (
           <button
             type="button"
             className={styles.retry}

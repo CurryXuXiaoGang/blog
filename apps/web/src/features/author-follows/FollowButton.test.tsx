@@ -682,5 +682,10 @@ describe('关注和取消关注', () => {
     expect(screen.getByRole('status')).toHaveAttribute('data-closed')
     expectButton('关注', false, true)
     expect(button()).toHaveFocus()
+    // Out of sight, so it must not stay in the Tab order either.
+    expect(screen.queryByRole('button', { name: '关闭' })).toBeNull()
+
+    await click(button())
+    expect(screen.getByRole('button', { name: '关闭' })).toBeInTheDocument()
   })
 })

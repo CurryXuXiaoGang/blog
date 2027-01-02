@@ -383,8 +383,7 @@ async function readyOnCard(page: Page, name = '关注'): Promise<void> {
  * The notice is all on the screen, and nothing lies over it: at its middle and near its corners it
  * is what a pointer would reach.
  */
-async function expectInFront(page: Page): Promise<void> {
-  const notice = cardNotice(page)
+async function expectInFront(page: Page, notice = cardNotice(page)): Promise<void> {
   await notice.evaluate((el) => el.scrollIntoView({ block: 'end' }))
   const covered = await notice.evaluate((el) => {
     const { left, right, top, bottom } = el.getBoundingClientRect()
@@ -614,6 +613,33 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
     }
   })
 }
+
+test.describe('关注和取消关注 / 320px 上较长的英文提示', () => {
+  test.use({ locale: 'en-US' })
+
+  for (const [what, status, headers, said] of [
+    ['超过次数', 429, { 'Retry-After': '86400' }, 'Too many actions. Please try again in 24 h'],
+    ['没有保存成功', 500, {}, 'That was not saved'],
+  ] as const) {
+    test(`${what}：作者主页与文章卡片上都在屏幕里`, async ({ page, context }) => {
+      await signIn(context, 'reader')
+      await page.route(`**${FOLLOWS}`, (route) => route.fulfill({ status, headers }))
+      await page.setViewportSize({ width: 320, height: 640 })
+
+      await page.goto(PAGE)
+      await ready(page, 'Follow')
+      await button(page, 'Follow').click()
+      await expect(notice(page)).toContainText(said)
+      await expectInFront(page, notice(page))
+
+      await page.goto(ARTICLE)
+      await readyOnCard(page, 'Follow')
+      await onCard(page, 'Follow').click()
+      await expect(cardNotice(page)).toContainText(said)
+      await expectInFront(page)
+    })
+  }
+})
 
 // ─── 给 owner 看的截图 ─────────────────────────────────────────────────────────
 
