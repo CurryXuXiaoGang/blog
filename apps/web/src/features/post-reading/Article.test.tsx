@@ -323,14 +323,19 @@ describe('按文章语言标注的文章页', () => {
   })
 })
 
+/** Both copies of the card, beside the article and after the body; the stylesheet shows one. */
+function cards(name = '关于作者') {
+  const found = screen.getAllByRole('region', { name })
+  expect(found).toHaveLength(2)
+  return found
+}
+
 describe('文章页署名', () => {
   const author = { name: '林一', handle: 'linyi', departed: false }
 
   function givenProfile(bio: string) {
     vi.mocked(getAuthor).mockResolvedValue({ data: { ...author, bio, postCount: 1 } } as never)
   }
-
-  const about = () => screen.getByRole('region', { name: '关于作者' })
 
   beforeEach(() => vi.mocked(getAuthor).mockReset())
   afterEach(() => vi.restoreAllMocks())
@@ -346,14 +351,16 @@ describe('文章页署名', () => {
     const byline = within(header).getByRole('link', { name: '林一' })
     expect(byline.getAttribute('href')).toBe('/authors/linyi/')
     expect(byline.hasAttribute('lang')).toBe(false)
-    expect(within(about()).getByRole('link', { name: '林一' }).getAttribute('href')).toBe(
-      '/authors/linyi/',
-    )
-    expect(about().textContent).toBe('关于作者林一写一点方法和工具')
-
+    for (const card of cards()) {
+      expect(within(card).getByRole('link', { name: '林一' }).getAttribute('href')).toBe(
+        '/authors/linyi/',
+      )
+      expect(card.textContent).toBe('关于作者林林一写一点方法和工具1 文章')
+    }
+    const end = cards()[1]!
     const { DOCUMENT_POSITION_FOLLOWING: FOLLOWING } = Node
-    expect(screen.getByText('正文').compareDocumentPosition(about()) & FOLLOWING).toBeTruthy()
-    expect(about().compareDocumentPosition(screen.getByText('相关在这里')) & FOLLOWING).toBeTruthy()
+    expect(screen.getByText('正文').compareDocumentPosition(end) & FOLLOWING).toBeTruthy()
+    expect(end.compareDocumentPosition(screen.getByText('相关在这里')) & FOLLOWING).toBeTruthy()
 
     expect(getAuthor).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ path: { handle: 'linyi' }, cache: 'no-store' }),
@@ -364,8 +371,11 @@ describe('文章页署名', () => {
     givenProfile('')
     await renderArticle({ author })
 
-    expect(about().textContent).toBe('关于作者林一')
-    expect(about().querySelectorAll('p')).toHaveLength(1)
+    for (const card of cards()) {
+      expect(card.textContent).toBe('关于作者林林一1 文章')
+      // No empty line where the bio would be.
+      expect([...card.querySelectorAll('p')].filter((p) => !p.textContent)).toEqual([])
+    }
   })
 
   it.each([
@@ -393,7 +403,7 @@ describe('文章页署名', () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout')
     await renderArticle({ author })
 
-    expect(about().textContent).toBe('关于作者林一')
+    for (const card of cards()) expect(card.textContent).toBe('关于作者林林一')
     // Extra to the article, so it waits no longer than for the related posts.
     const second = timeout.mock.calls.findIndex(([ms]) => ms === 1000)
     expect(vi.mocked(getAuthor).mock.calls[0]![0].signal).toBe(timeout.mock.results[second]!.value)
@@ -413,8 +423,9 @@ describe('文章页署名', () => {
     givenProfile('写一点方法和工具')
     await renderEnglish({ author })
 
-    const block = screen.getByRole('region', { name: 'About the author' })
-    expect(block.textContent).toBe('About the author林一写一点方法和工具')
+    for (const card of cards('About the author')) {
+      expect(card.textContent).toBe('About the author林林一写一点方法和工具1 Post')
+    }
   })
 
   it('文章页署名 / 预览：没有署名与作者链接', async () => {
@@ -435,6 +446,113 @@ describe('文章页署名', () => {
   })
 })
 
+describe('作者卡片', () => {
+  const given = (profile: {
+    name: string
+    bio?: string
+    postCount: number
+    views: number | null
+  }) => {
+    const author = { name: profile.name, handle: 'someone', departed: false }
+    vi.mocked(getAuthor).mockResolvedValue({ data: { ...author, bio: '', ...profile } } as never)
+    return author
+  }
+  const initials = () => cards().map((c) => c.querySelector('[aria-hidden="true"]')?.textContent)
+
+  beforeEach(() => vi.mocked(getAuthor).mockReset())
+  afterEach(() => vi.restoreAllMocks())
+
+  it('作者卡片 / 电脑与手机：两份内容相同，一份在正文之前，一份在正文之后、相关文章之前', async () => {
+    const author = given({ name: 'curry', bio: '写技术', postCount: 18, views: 12345 })
+    render(await Article({ post: post({ author }), related: <p>相关在这里</p> }))
+
+    const [side, end] = cards() as [HTMLElement, HTMLElement]
+    for (const card of [side, end]) {
+      const initial = within(card).getByText('C')
+      expect(initial.getAttribute('aria-hidden')).toBe('true')
+      expect(within(card).getByRole('link').textContent).toBe('curry')
+      expect(within(card).getByText('写技术')).toBeTruthy()
+      expect(within(card).getByText('18').parentElement!.textContent).toBe('18 文章')
+      expect(within(card).getByText('12k').parentElement!.textContent).toBe('12k 阅读')
+      expect(within(card).queryByRole('button')).toBeNull()
+    }
+    expect(side.textContent).toBe(end.textContent)
+    expect(side.getAttribute('aria-labelledby')).not.toBe(end.getAttribute('aria-labelledby'))
+
+    const { DOCUMENT_POSITION_FOLLOWING: FOLLOWING } = Node
+    const body = screen.getByText('正文')
+    expect(side.compareDocumentPosition(body) & FOLLOWING).toBeTruthy()
+    expect(body.compareDocumentPosition(end) & FOLLOWING).toBeTruthy()
+    expect(end.compareDocumentPosition(screen.getByText('相关在这里')) & FOLLOWING).toBeTruthy()
+  })
+
+  it('作者卡片 / 电脑与手机：右栏里卡片在目录之前', async () => {
+    const author = given({ name: 'curry', postCount: 18, views: 12345 })
+    await renderArticle({ author, bodyMarkdown: headings(3) })
+
+    const nav = screen.getByRole('navigation', { name: '目录' })
+    expect(nav.parentElement).toBe(cards()[0]!.parentElement)
+    expect(nav.previousElementSibling).toBe(cards()[0])
+  })
+
+  it.each([
+    [1, 1, '1 Post', '1 View'],
+    [1, 12345, '1 Post', '12k Views'],
+    [2, 0, '2 Posts', '0 Views'],
+  ])('作者卡片 / 英文界面：%d 篇、%d 次', async (postCount, views, posts, reads) => {
+    const author = given({ name: '林一', bio: '写技术', postCount, views })
+    await renderEnglish({ author })
+
+    for (const card of cards('About the author')) {
+      expect(card.textContent).toBe(`About the author林林一写技术${posts}${reads}`)
+    }
+  })
+
+  it('作者卡片 / 缺一部分：阅读量关着时没有阅读那一格', async () => {
+    const author = given({ name: 'curry', bio: '写技术', postCount: 18, views: null })
+    await renderArticle({ author })
+
+    for (const card of cards()) {
+      expect(card.textContent).toBe('关于作者Ccurry写技术18 文章')
+      expect(within(card).getByText('18').parentElement!.parentElement!.children).toHaveLength(1)
+    }
+  })
+
+  it('作者卡片 / 缺一部分：作者接口返回 500 时只有第一个字和笔名', async () => {
+    vi.spyOn(process.stdout, 'write').mockReturnValue(true)
+    vi.mocked(getAuthor).mockResolvedValue({
+      error: {},
+      response: new Response(null, { status: 500 }),
+    } as never)
+    await renderArticle({ author: { name: 'curry', handle: 'curry', departed: false } })
+
+    for (const card of cards()) {
+      expect(card.textContent).toBe('关于作者Ccurry')
+      expect(within(card).getByRole('link').getAttribute('href')).toBe('/authors/curry/')
+    }
+  })
+
+  it.each([
+    ['👨‍👩‍👧一家', '👨‍👩‍👧'],
+    ['林一', '林'],
+    ['éa', 'É'],
+    ['abcdefghijklmnopqrstuvwxyzabcd', 'A'],
+  ])('作者卡片 / 笔名以表情或长字开头：%s 的第一个字是 %s', async (name, initial) => {
+    await renderArticle({ author: given({ name, postCount: 1, views: 1 }) })
+
+    expect(initials()).toEqual([initial, initial])
+  })
+
+  it('作者卡片 / 作者资料关着：只有 2 个标题时没有卡片、目录，也没有右栏', async () => {
+    const { container } = await renderArticle({ author: null, bodyMarkdown: headings(2) })
+
+    expect(screen.queryByRole('region')).toBeNull()
+    expect(screen.queryByRole('navigation', { name: '目录' })).toBeNull()
+    // The title block and the body come first in the column: nothing stands beside them.
+    expect(container.querySelector('header')!.parentElement!.previousElementSibling).toBeNull()
+  })
+})
+
 describe('匿名文章的署名', () => {
   const author = { name: '已注销的作者', handle: null, departed: true }
 
@@ -449,8 +567,7 @@ describe('匿名文章的署名', () => {
       const { container } = await renderIn({ author })
 
       expect(container.querySelector('header p')!.textContent!.startsWith(`${name} · `)).toBe(true)
-      const about = screen.getByRole('region', { name: aboutTitle })
-      expect(about.textContent).toBe(`${aboutTitle}${name}`)
+      for (const card of cards(aboutTitle)) expect(card.textContent).toBe(`${aboutTitle}${name}`)
       expect(screen.queryByRole('link', { name })).toBeNull()
       expect(container.querySelector('a[href^="/authors/"]')).toBeNull()
       expect(getAuthor).not.toHaveBeenCalled()

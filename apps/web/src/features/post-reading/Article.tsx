@@ -3,6 +3,7 @@ import { apiOptions } from '@/lib/api'
 import { getAuthor, type PostDetail } from '@/lib/api-client'
 import { logReadFailure } from '@/lib/read-failure'
 import ArticleView from './ArticleView'
+import type { CardAuthor } from './AuthorCard'
 import PostNav from './PostNav'
 import { renderArticle } from './renderArticle'
 
@@ -16,8 +17,14 @@ type Props = {
   related?: ReactNode
 }
 
-/** The byline with the bio that 「关于作者」 shows; a bio that cannot be read is left empty. */
-async function readAuthor({ slug, author }: PostDetail) {
+/** The first character as a reader sees it, a joined emoji included; Latin letters in capitals. */
+function initialOf(name: string): string | undefined {
+  const first = [...new Intl.Segmenter().segment(name)][0]?.segment
+  return first && /\p{Script=Latin}/u.test(first) ? first.toUpperCase() : first
+}
+
+/** The byline with what the author card shows; what cannot be read is left out. */
+async function readAuthor({ slug, author }: PostDetail): Promise<CardAuthor | null> {
   // An API from before bylines sends none, during a release or after a rollback.
   if (!author) return null
   // Someone who left has no profile to read.
@@ -29,7 +36,14 @@ async function readAuthor({ slug, author }: PostDetail) {
     signal: AbortSignal.timeout(1000),
   })
   if (!data) logReadFailure('author', { response, error }, slug)
-  return { ...author, bio: data?.bio ?? '' }
+  return {
+    ...author,
+    bio: data?.bio ?? '',
+    initial: initialOf(author.name),
+    postCount: data?.postCount ?? null,
+    // An API from before the total sends none, during a release or after a rollback.
+    views: data?.views ?? null,
+  }
 }
 
 export default async function Article({ post, stats, rail, related }: Props) {

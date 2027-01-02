@@ -3,6 +3,7 @@ import { formatDate } from '@/lib/dates'
 import { htmlLang, type Lang } from '@/lib/i18n/lang'
 import { LabelledNav } from '@/lib/i18n/LabelledNav'
 import { T } from '@/lib/i18n/T'
+import { AuthorCard, AuthorName, type CardAuthor } from './AuthorCard'
 import styles from './post.module.css'
 import type { TocItem } from './renderMarkdown'
 import Toc from './Toc'
@@ -21,7 +22,7 @@ type Props = {
   content: ReactNode
   toc: TocItem[]
   /** Absent in the preview, and wherever the API names nobody. */
-  author?: { name: string; handle: string | null; departed?: boolean; bio: string } | null
+  author?: CardAuthor | null
   /** Ends the line with the date. */
   stats?: ReactNode
   /** The action buttons, first in the article (design D13). Absent in the preview. */
@@ -38,31 +39,28 @@ export default function ArticleView(props: Props) {
   const updated = updatedAt && formatDate(updatedAt)
   const minutes = readingMinutes !== null && <T k="readingMinutes" v={{ n: readingMinutes }} />
 
-  // A plain anchor, like the other links of an article; the pen name is never translated.
-  // Someone who left has no pen name and no page: the site says so.
-  const byline =
-    author &&
-    (author.departed ? (
-      <T k="formerAuthor" />
-    ) : (
-      <a className={`${styles.author} author-target`} href={`/authors/${author.handle}/`}>
-        {author.name}
-      </a>
-    ))
+  const byline = author && <AuthorName author={author} />
+  const hasToc = toc.length >= 3
 
   return (
     // The rail stands outside the column, and stops where the article does.
     <article className={rail ? styles.page : undefined}>
       {rail}
       <div className={styles.article}>
-        {/* Comes before the body, and sits to its right on a desktop. */}
-        {toc.length >= 3 && (
-          <LabelledNav k="contents" className={`${styles.card} ${styles.tocAside}`}>
-            <p className={styles.tocTitle}>
-              <T k="contents" />
-            </p>
-            <Toc items={toc} language={language} />
-          </LabelledNav>
+        {/* Comes before the body, and sits to its right on a desktop. What it holds has a second
+            copy for narrower screens; the stylesheet hides the other, so no script. */}
+        {(author || hasToc) && (
+          <div className={styles.side}>
+            {author && <AuthorCard author={author} id="about-author-side" />}
+            {hasToc && (
+              <LabelledNav k="contents" className={styles.card}>
+                <p className={styles.tocTitle}>
+                  <T k="contents" />
+                </p>
+                <Toc items={toc} language={language} />
+              </LabelledNav>
+            )}
+          </div>
         )}
         <div className={styles.sheet}>
           <header className={styles.header}>
@@ -108,8 +106,7 @@ export default function ArticleView(props: Props) {
               </ul>
             )}
           </header>
-          {toc.length >= 3 && (
-            // Two copies, one per width; the stylesheet hides the other, so no script.
+          {hasToc && (
             <details className={`${styles.card} ${styles.tocInline}`}>
               <summary className={styles.tocTitle}>
                 <T k="contents" />
@@ -121,15 +118,7 @@ export default function ArticleView(props: Props) {
             {content}
           </div>
         </div>
-        {author && (
-          <section className={styles.about} aria-labelledby="about-author">
-            <h2 id="about-author" className={styles.aboutTitle}>
-              <T k="aboutAuthor" />
-            </h2>
-            <p className={styles.bio}>{byline}</p>
-            {author.bio && <p className={styles.bio}>{author.bio}</p>}
-          </section>
-        )}
+        {author && <AuthorCard author={author} id="about-author" className={styles.about} />}
         {children}
       </div>
     </article>

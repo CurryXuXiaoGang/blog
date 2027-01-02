@@ -1,0 +1,338 @@
+/**
+ * e2e tests for what stands beside an article: the author card and the table of contents
+ * (post-reading).
+ */
+import AxeBuilder from '@axe-core/playwright'
+import { test, expect, type Locator, type Page } from '@playwright/test'
+import {
+  clearAuthors,
+  clearPosts,
+  restoreSwitches,
+  seedAuthor,
+  seedPosts,
+  setSwitches,
+  setViews,
+  type SeedPost,
+} from './seed'
+
+const AUTHOR = 'e2e-author-sidebar'
+const BIO = '写技术'
+const PARAGRAPH = '数据库索引让查询更快，缓存失效以后要重建索引。'
+const SECTIONS = ['第一节', '第二节', '第三节']
+const WITH_TOC = SECTIONS.map((t) => `## ${t}\n\n${`${PARAGRAPH}\n\n`.repeat(8)}`).join('\n\n')
+const WIDTHS = [320, 390, 640, 768, 1023, 1024, 1280, 1440]
+const LONG_NAME = 'W'.repeat(30)
+
+test.afterEach(() => {
+  clearPosts()
+  clearAuthors()
+})
+
+type Seed = { name?: string; bio?: string; posts?: number; views?: number } & Partial<SeedPost>
+
+/** An author with `posts` published posts, the one at /posts/a/ among them, read `views` times. */
+function seed({ name = 'curry', bio = BIO, posts = 1, views = 12345, ...first }: Seed = {}): void {
+  seedAuthor({ userId: AUTHOR, handle: 'someone', name, bio })
+  seedPosts(
+    Array.from({ length: posts }, (_, i) => ({
+      slug: i ? `a-${i}` : 'a',
+      title: `示例 ${i}`,
+      body: WITH_TOC,
+      userId: AUTHOR,
+      publishedAt: new Date(Date.UTC(2026, 10, 28 - i)).toISOString(),
+      ...(i ? {} : first),
+    })),
+  )
+  setViews('a', posts > 1 ? views - 345 : views)
+  if (posts > 1) setViews('a-1', 345)
+}
+
+const visible = (locator: Locator) => locator.filter({ visible: true })
+const anyCard = (page: Page) => page.locator('section[aria-labelledby^="about-author"]')
+const card = (page: Page) => page.getByRole('region', { name: /^(关于作者|About the author)$/ })
+const cardName = (page: Page) => card(page).locator('a[href="/authors/someone/"]')
+const toc = (page: Page) => page.getByRole('navigation', { name: /^(目录|Contents)$/ })
+const body = (page: Page) => page.locator('[data-post-body]')
+
+async function box(locator: Locator) {
+  const result = await locator.boundingBox()
+  expect(result).not.toBeNull()
+  return result!
+}
+
+const noPageScroll = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)
+
+/** The card's pieces whose text runs out of the card, or out of a box that hides the rest. */
+const cutOff = (page: Page) =>
+  card(page).evaluate((el) => {
+    const outer = el.getBoundingClientRect()
+    return [...el.querySelectorAll('span, a, p, b')]
+      .filter((part) => {
+        const range = document.createRange()
+        range.selectNodeContents(part)
+        return [...range.getClientRects()].some(
+          (r) =>
+            r.left < outer.left - 1 ||
+            r.right > outer.right + 1 ||
+            r.top < outer.top - 1 ||
+            r.bottom > outer.bottom + 1,
+        )
+      })
+      .map((part) => part.textContent)
+  })
+
+async function seriousViolations(page: Page): Promise<string[]> {
+  const { violations } = await new AxeBuilder({ page }).analyze()
+  return violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .map((v) => v.id)
+}
+
+/** How often Tab reaches the pen name in a card, on a page just opened, from its top to its end. */
+async function tabStopsOnCardName(page: Page): Promise<number> {
+  const stops = await page.evaluate(() => document.querySelectorAll('a, button, summary').length)
+  let met = 0
+  for (let i = 0; i < stops; i++) {
+    await page.keyboard.press('Tab')
+    const where = await page.evaluate(() => {
+      const el = document.activeElement
+      if (!el || el === document.body) return 'end'
+      return el.closest('section[aria-labelledby^="about-author"]') ? 'card' : 'other'
+    })
+    if (where === 'end') break
+    if (where === 'card') met += 1
+  }
+  return met
+}
+
+// ─── 作者卡片 ──────────────────────────────────────────────────────────────────
+
+test('作者卡片 / 电脑与手机：1280px 在目录上面，375px 在正文之后', async ({ page }) => {
+  seed({ posts: 18 })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/posts/a/')
+
+  await expect(card(page)).toHaveCount(1)
+  for (const text of ['C', 'curry', BIO]) {
+    await expect(card(page).getByText(text, { exact: true })).toBeVisible()
+  }
+  await expect(card(page).getByText('18 文章', { exact: true })).toBeVisible()
+  await expect(card(page).getByText('12k 阅读', { exact: true })).toBeVisible()
+  const side = await box(card(page))
+  const contents = await box(toc(page))
+  const text = await box(body(page))
+  expect(side.x).toBeGreaterThan(text.x + text.width)
+  // The gap of the article's columns.
+  expect(Math.abs(contents.y - (side.y + side.height) - 24)).toBeLessThanOrEqual(1)
+  expect(Math.abs(contents.x - side.x)).toBeLessThanOrEqual(1)
+
+  await page.setViewportSize({ width: 375, height: 700 })
+  await expect(card(page)).toHaveCount(1)
+  for (const text of ['C', 'curry', BIO]) {
+    await expect(card(page).getByText(text, { exact: true })).toBeVisible()
+  }
+  await expect(card(page).getByText('18 文章', { exact: true })).toBeHidden()
+  await expect(card(page).getByText('12k 阅读', { exact: true })).toBeHidden()
+  const below = await box(card(page))
+  const narrow = await box(body(page))
+  expect(below.y).toBeGreaterThanOrEqual(narrow.y + narrow.height)
+  await expect(page.getByRole('region', { name: '相关文章' })).toBeVisible()
+  expect((await box(page.getByRole('region', { name: '相关文章' }))).y).toBeGreaterThan(below.y)
+})
+
+test('作者卡片 / 电脑与手机：每种宽度都只有一份看得到、读得到、按得到', async ({ page }) => {
+  test.setTimeout(90_000)
+  seed()
+
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/posts/a/', { waitUntil: 'networkidle' })
+    await expect(anyCard(page), `${width}`).toHaveCount(2)
+    await expect(visible(anyCard(page)), `${width}`).toHaveCount(1)
+    await expect(card(page), `${width}`).toHaveCount(1)
+    await expect(cardName(page), `${width}`).toHaveCount(1)
+    // The hidden copy, or the column that holds it, is out of the page altogether.
+    const hidden = await anyCard(page).evaluateAll(
+      (cards) => cards.filter((el) => el.getClientRects().length === 0).length,
+    )
+    expect(hidden, `${width}`).toBe(1)
+    expect(await tabStopsOnCardName(page), `${width}`).toBe(1)
+    await expect(card(page).getByRole('button'), `${width}`).toHaveCount(0)
+    expect(await noPageScroll(page), `${width}`).toBe(true)
+  }
+})
+
+test.describe('作者卡片 / 英文界面', () => {
+  test.use({ locale: 'en-US' })
+
+  for (const [views, reads] of [
+    [12345, '12k Views'],
+    [1, '1 View'],
+  ] as const) {
+    test(`1 篇文章，读过 ${views} 次`, async ({ page }) => {
+      seed({ name: '林一', views })
+      await page.goto('/posts/a/')
+
+      for (const width of [1280, 1024, 320]) {
+        await page.setViewportSize({ width, height: 800 })
+        await expect(page.getByRole('region', { name: 'About the author' })).toHaveCount(1)
+        await expect(cardName(page)).toHaveText('林一')
+        await expect(card(page).getByText(BIO, { exact: true })).toBeVisible()
+        for (const figure of ['1 Post', reads]) {
+          const cell = card(page).getByText(figure, { exact: true })
+          if (width >= 1024) await expect(cell).toBeVisible()
+          else await expect(cell).toBeHidden()
+        }
+        expect(await cutOff(page), `${width}`).toEqual([])
+        expect(await noPageScroll(page), `${width}`).toBe(true)
+      }
+    })
+  }
+})
+
+test('作者卡片 / 缺一部分：阅读量关着时文章那一格占满', async ({ page }) => {
+  // Recreating the api container takes a while.
+  test.setTimeout(120_000)
+  seed()
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/posts/a/')
+  const cell = card(page).getByText('1 文章', { exact: true })
+  const half = (await box(cell)).width
+  try {
+    setSwitches({ profiles: true, views: false, reactions: true })
+    await page.reload()
+
+    await expect(card(page)).not.toContainText('阅读')
+    expect((await box(cell)).width).toBeGreaterThan(half * 1.9)
+  } finally {
+    restoreSwitches()
+  }
+})
+
+test('作者卡片 / 作者资料关着：没有卡片与目录时右边没有空的一栏', async ({ page }) => {
+  test.setTimeout(120_000)
+  seed({ body: '## 一\n\n正文\n\n## 二\n\n正文' })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  try {
+    setSwitches({ profiles: false, views: true, reactions: true })
+    await page.goto('/posts/a/')
+
+    await expect(anyCard(page)).toHaveCount(0)
+    await expect(toc(page)).toHaveCount(0)
+    const columns = await page
+      .locator('main article > div:not([role])')
+      .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length)
+    expect(columns).toBe(1)
+  } finally {
+    restoreSwitches()
+  }
+})
+
+test('作者卡片 / 笔名以表情或长字开头：第一个字是完整的表情', async ({ page }) => {
+  seed({ name: '👨‍👩‍👧一家' })
+  await page.goto('/posts/a/')
+
+  for (const width of [320, 1024]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect(card(page).getByText('👨‍👩‍👧', { exact: true })).toBeVisible()
+    expect(await cutOff(page), `${width}`).toEqual([])
+  }
+})
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`作者卡片 / 笔名以表情或长字开头：30 个无空格字符 — ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme })
+    seed({ name: LONG_NAME, bio: '' })
+    await page.goto('/posts/a/')
+
+    for (const width of [320, 1024]) {
+      await page.setViewportSize({ width, height: 800 })
+      await expect(cardName(page)).toHaveText(LONG_NAME)
+      expect(await cutOff(page), `${width}`).toEqual([])
+      expect(await noPageScroll(page), `${width}`).toBe(true)
+      expect(await seriousViolations(page), `${width}`).toEqual([])
+    }
+  })
+}
+
+for (const [what, width, rootFont] of [
+  ['1280px 宽、根字号 200%', 1280, '200%'],
+  ['640px 宽', 640, ''],
+] as const) {
+  test(`作者卡片 / 放大：${what}时不重叠、不被切掉`, async ({ page }) => {
+    seed()
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/posts/a/')
+    await page.evaluate((size) => (document.documentElement.style.fontSize = size), rootFont)
+
+    const about = await box(card(page))
+    const text = await box(body(page))
+    const overlaps =
+      about.x < text.x + text.width &&
+      text.x < about.x + about.width &&
+      about.y < text.y + text.height &&
+      text.y < about.y + about.height
+    expect(overlaps).toBe(false)
+    expect(await cutOff(page)).toEqual([])
+    expect(await noPageScroll(page)).toBe(true)
+  })
+}
+
+test('作者卡片 / 短文章：相关文章不叠到右栏上', async ({ page }) => {
+  // Long headings take more lines beside the article than in it, so the column is the taller one.
+  const headings = ['一', '二', '三'].map((n) => `## ${n.repeat(90)}`)
+  seed({ posts: 2, body: headings.join('\n\n') })
+  await page.setViewportSize({ width: 1024, height: 800 })
+  await page.goto('/posts/a/')
+
+  const contents = await box(toc(page))
+  const text = await box(body(page))
+  expect(contents.y + contents.height).toBeGreaterThan(text.y + text.height)
+  const related = await box(page.getByRole('region', { name: '相关文章' }))
+  const apart = related.y >= contents.y + contents.height || related.x + related.width <= contents.x
+  expect(apart).toBe(true)
+})
+
+test.describe('作者卡片 / 没有脚本', () => {
+  test.use({ javaScriptEnabled: false })
+
+  test('卡片随网页一起到，两种宽度各看得到一份', async ({ page }) => {
+    seed()
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto('/posts/a/')
+      await expect(card(page)).toHaveCount(1)
+      await expect(cardName(page)).toBeVisible()
+      await expect(card(page).getByText(BIO, { exact: true })).toBeVisible()
+    }
+  })
+})
+
+for (const width of [1280, 390]) {
+  test(`作者卡片 / 打开时不跳 — ${width}px`, async ({ page }) => {
+    seed()
+    await page.setViewportSize({ width, height: 800 })
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    await page.route('**/*.js', async (route) => {
+      await held
+      await route.continue()
+    })
+    await page.goto('/posts/a/', { waitUntil: 'commit' })
+    await expect(page.getByRole('contentinfo')).toBeAttached()
+    // The style sheets are not held back.
+    await expect(visible(anyCard(page))).toHaveCount(1)
+    const places = async () => [await box(card(page)), await box(body(page))]
+    const before = await places()
+
+    release()
+    await page.waitForLoadState('networkidle')
+    // Only a script can tell whether the reader is signed in, and so let the button work.
+    await expect(page.getByRole('button', { name: /^点赞/ })).toHaveAttribute(
+      'aria-disabled',
+      'false',
+    )
+    expect(await places()).toEqual(before)
+  })
+}
