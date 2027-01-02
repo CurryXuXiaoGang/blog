@@ -238,7 +238,7 @@ async def test_订阅源内容__条目字段(client: AsyncClient, db_session: As
 
     assert feed.get(_LANG) == "zh-CN"
     assert feed.findtext(f"{_A}title") == "curryxu"
-    assert feed.findtext(f"{_A}subtitle") == "curry 的博客"
+    assert feed.findtext(f"{_A}subtitle") == "curryxu 博客 · curryxu blog"
     assert feed.findtext(f"{_A}id") == f"{SITE}/"
     assert feed.findtext(f"{_A}updated") == "2026-12-03T08:00:00Z"
     assert _links(feed) == {"alternate": f"{SITE}/", "self": f"{SITE}/feed.xml"}
@@ -397,14 +397,14 @@ async def test_订阅源内容__别的作者的条目(reader: AsyncClient, db_se
 async def test_订阅源内容__归属账号没有资料(reader: AsyncClient, db_session: AsyncSession) -> None:
     await make_post(db_session, "orphan", published_at=_at(1), user_id=_LINYI)
 
-    assert _authors(await _feed(reader)) == {"orphan": "未署名"}
+    assert _authors(await _feed(reader)) == {"orphan": "未署名 · Unsigned"}
     assert _LINYI not in (await reader.get(_FEED)).text
 
 
 async def test_订阅源内容__开关关闭(client: AsyncClient, db_session: AsyncSession) -> None:
     await _two_authors(db_session)
 
-    assert _authors(await _feed(client)) == {"linyis": "未署名", "owners": "curry"}
+    assert _authors(await _feed(client)) == {"linyis": "未署名 · Unsigned", "owners": "curry"}
     text = (await client.get(_FEED)).text
     for hidden in ("林一", "站长笔名", _LINYI):
         assert hidden not in text
@@ -412,7 +412,7 @@ async def test_订阅源内容__开关关闭(client: AsyncClient, db_session: As
 
 @pytest.mark.parametrize(
     ("name", "shown"),
-    [("A&B <i> \"q\" 'a' 🎉\ufffe", "A&B <i> \"q\" 'a' 🎉"), ("\ufffe", "未署名")],
+    [("A&B <i> \"q\" 'a' 🎉\ufffe", "A&B <i> \"q\" 'a' 🎉"), ("\ufffe", "未署名 · Unsigned")],
 )
 async def test_订阅源内容__笔名含标记字符(
     reader: AsyncClient, db_session: AsyncSession, name: str, shown: str
@@ -496,7 +496,7 @@ async def test_匿名文章的署名__订阅源写已注销的作者(
     app = build_app(postgres_url, author_profiles_enabled=profiles)
 
     async with admin_client(postgres_url, app=app, cookie=None, origin=None) as anonymous:
-        assert _authors(await _feed(anonymous)) == {"left": "已注销的作者"}
+        assert _authors(await _feed(anonymous)) == {"left": "已注销的作者 · Former author"}
 
 
 @pytest.mark.parametrize(
@@ -543,13 +543,13 @@ async def test_订阅源内容__站长的条目不变(
     ("profiles", "user_id", "shown"),
     [
         (False, None, "curry"),
-        (False, _LINYI, "未署名"),
-        (False, _DRAFTER, "未署名"),
-        (False, "departed", "已注销的作者"),
+        (False, _LINYI, "未署名 · Unsigned"),
+        (False, _DRAFTER, "未署名 · Unsigned"),
+        (False, "departed", "已注销的作者 · Former author"),
         (True, None, "站长笔名"),
         (True, _LINYI, "林一"),
-        (True, _DRAFTER, "未署名"),
-        (True, "departed", "已注销的作者"),
+        (True, _DRAFTER, "未署名 · Unsigned"),
+        (True, "departed", "已注销的作者 · Former author"),
     ],
 )
 async def test_订阅源内容__作者名(
@@ -567,3 +567,57 @@ async def test_订阅源内容__作者名(
 
     async with admin_client(postgres_url, app=app, cookie=None, origin=None) as anonymous:
         assert _authors(await _feed(anonymous)) == {"one": shown}
+
+
+@pytest.mark.parametrize("open_writing", [False, True])
+async def test_订阅源里的固定文字中英文写在一起__副标题(
+    postgres_url: str, db_session: AsyncSession, open_writing: bool
+) -> None:
+    app = build_app(postgres_url, open_writing=open_writing)
+
+    async with admin_client(postgres_url, app=app, cookie=None, origin=None) as anonymous:
+        response = await anonymous.get(_FEED)
+
+    feed = ElementTree.fromstring(response.content)
+    assert feed.findtext(f"{_A}subtitle") == "curryxu 博客 · curryxu blog"
+    assert "curry 的博客" not in response.text
+
+
+@pytest.mark.parametrize("open_writing", [False, True])
+async def test_订阅源里的固定文字中英文写在一起__已订阅的人不会重新收到旧文章(
+    postgres_url: str, db_session: AsyncSession, open_writing: bool
+) -> None:
+    posts = []
+    for day, slug, owner in ((3, "owners", None), (2, "bare", _LINYI), (1, "kept", "departed")):
+        post = await make_post(
+            db_session,
+            slug,
+            title=f"标题 {slug}",
+            summary=f"摘要 {slug}",
+            published_at=_at(day),
+            updated_at=_at(day + 10),
+            user_id=owner,
+        )
+        posts.append((post.id, slug, day))
+    app = build_app(postgres_url, open_writing=open_writing)
+
+    async with admin_client(postgres_url, app=app, cookie=None, origin=None) as anonymous:
+        content = (await anonymous.get(_FEED)).content
+
+    # everything but the two worded authors is byte for byte what it was before the new words
+    owner_name = "curryxu" if open_writing else "curry"
+    names = {
+        "owners": owner_name,
+        "bare": "未署名 · Unsigned",
+        "kept": "已注销的作者 · Former author",
+    }
+    expected = "".join(
+        f'<entry xml:lang="zh-CN"><id>urn:uuid:{post_id}</id><title>标题 {slug}</title>'
+        f'<link rel="alternate" href="{SITE}/posts/{slug}/" />'
+        f"<published>2026-12-0{day}T08:00:00Z</published>"
+        f"<updated>2026-12-{day + 10}T08:00:00Z</updated>"
+        f'<summary type="text">摘要 {slug}</summary>'
+        f"<author><name>{names[slug]}</name></author></entry>"
+        for post_id, slug, day in posts
+    )
+    assert f"{expected}</feed>".encode() in content

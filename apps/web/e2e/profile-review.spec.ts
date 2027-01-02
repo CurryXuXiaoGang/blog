@@ -13,6 +13,7 @@ import {
   clearAuthors,
   clearPosts,
   clearWorkingCopies,
+  openWriting,
   removeWriter,
   seedAuthor,
   seedPosts,
@@ -36,7 +37,7 @@ const LANGS = [
     saved: '已保存',
     waiting: `等待站长通过，读者现在看到的是「${OLD}」。`,
     returned: '需要修改',
-    first: '笔名、主页地址和简介会在第一篇文章通过时一起公开。',
+    first: '站长通过你的第一篇文章后，笔名、主页地址和简介会一起公开。',
     byline: `通过后署名「${NEW}」`,
     title: '标题',
     body: '正文（Markdown）',
@@ -50,7 +51,8 @@ const LANGS = [
     saved: 'Saved',
     waiting: `Waiting for the site owner’s approval. Readers still see “${OLD}”.`,
     returned: 'Changes needed',
-    first: 'Your pen name, page address and bio become public when your first post is approved.',
+    first:
+      'Your pen name, page address and bio become public once the site owner approves your first post.',
     byline: `Published under the name “${NEW}” once approved`,
     title: 'Title',
     body: 'Body (Markdown)',
@@ -106,6 +108,10 @@ function seedWriterWithProfile() {
   seedAuthor({ userId: WRITER, handle: HANDLE, name: OLD, bio: '示例简介。' })
   addWriter(WRITER)
 }
+
+// A writer on the list writes only while open writing is on (add-open-writing design D22).
+test.beforeAll(() => openWriting(true))
+test.afterAll(() => openWriting(false))
 
 test.beforeEach(() => resetFakeAuth())
 

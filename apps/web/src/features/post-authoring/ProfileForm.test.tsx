@@ -249,8 +249,8 @@ const LABELS = {
   en: { name: 'Pen name', bio: 'Bio', save: 'Save' },
 }
 const FIRST = {
-  zh: '笔名、主页地址和简介会在第一篇文章通过时一起公开。',
-  en: 'Your pen name, page address and bio become public when your first post is approved.',
+  zh: '站长通过你的第一篇文章后，笔名、主页地址和简介会一起公开。',
+  en: 'Your pen name, page address and bio become public once the site owner approves your first post.',
 }
 const NAME_WAITS = {
   zh: '等待站长通过，读者现在看到的是「林一」。',

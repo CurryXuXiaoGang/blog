@@ -58,7 +58,7 @@ def _restore_log_level() -> Iterator[None]:
 
 @pytest.fixture
 def app(postgres_url: str) -> FastAPI:
-    return build_app(postgres_url, reactions_enabled=True, log_level="DEBUG")
+    return build_app(postgres_url, reactions_enabled=True, open_writing=True, log_level="DEBUG")
 
 
 @pytest.fixture
@@ -257,6 +257,7 @@ async def test_旧凭据再写入__401(
         ("post", "/api/v1/me/offline-reactions/cancel"),
         ("get", "/api/v1/me/export"),
         ("delete", "/api/v1/me/data"),
+        ("post", "/api/v1/me/writing"),
     }
     old = {"Cookie": f"cx_access={reader_token(nickname='昵称', nickname_rev=9)}"}
     # the token is good until the notice comes

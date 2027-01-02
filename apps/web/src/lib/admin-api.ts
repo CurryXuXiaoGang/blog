@@ -22,6 +22,7 @@ import {
   getAdminProfile,
   leaveWriting,
   getAdminQuota,
+  getOpenWriting,
   listAdminMedia,
   listAdminPosts,
   listAdminTags,
@@ -31,6 +32,7 @@ import {
   restoreAdminMedia,
   saveAdminPost,
   saveAdminProfile,
+  startWriting,
   submitAdminPost,
   unpublishAdminPost,
   uploadAdminMedia,
@@ -49,9 +51,11 @@ import {
   type AdminTags,
   type FieldError,
   type MyData,
+  type OpenWriting,
   type OwnProfile,
   type ProblemDetails,
   type ProfileInput,
+  type StartInput,
 } from '@/lib/api-client'
 import type { Lang } from '@/lib/i18n/lang'
 import { renewalMark, renewSession } from '@/lib/login'
@@ -82,6 +86,13 @@ export type AdminFailure =
         /** Only the site owner publishes directly, and has nothing to submit. */
         | 'review_required'
         | 'owner_publishes'
+        /** Signed in, but without a pen name yet; and writing switched off for one who has one. */
+        | 'not_started'
+        | 'writing_paused'
+        /** What starting to write is refused with, for the whole form. */
+        | 'guidelines_changed'
+        | 'writers_full'
+        | 'owner_writes'
         /** The submission the site owner read no longer waits. */
         | 'review_gone'
         /** Somebody else holds the writer or the post; over soon. */
@@ -92,11 +103,15 @@ export type AdminFailure =
         | 'profile_changed'
         | 'not_restorable'
     }
-  /** A new draft past the number an invited writer may keep. */
+  /** Stopped by the site owner, at `stoppedAt` (seconds); `canLeave` until the account has left. */
+  | { kind: 'writing_stopped'; stoppedAt: number; canLeave: boolean }
+  /** Started to write too often; `seconds` is how long to wait. */
+  | { kind: 'start_limit'; seconds: number }
+  /** A new draft past the number a writer may keep. */
   | { kind: 'draft_limit'; limit: number }
-  /** A new draft past the number an invited writer may start in a day. */
+  /** A new draft past the number a writer may start in a day. */
   | { kind: 'daily_draft_limit'; limit: number; seconds: number }
-  /** More writes than an invited writer may send in a minute; `seconds` is how long to wait. */
+  /** More writes than a writer may send in a minute; `seconds` is how long to wait. */
   | { kind: 'too_fast'; seconds: number }
   /** A submission past the number of posts that may wait for the site owner at a time. */
   | { kind: 'pending_limit'; limit: number }
@@ -166,6 +181,10 @@ function classify(status: number, error: unknown, headers: Headers): AdminFailur
     if (code === 'mfa_required' || code === 'not_author' || code === 'review_required') {
       return { kind: code }
     }
+    if (code === 'not_started' || code === 'writing_paused') return { kind: code }
+    if (code === 'writing_stopped' && params?.stoppedAt !== undefined) {
+      return { kind: code, stoppedAt: params.stoppedAt, canLeave: params.canLeave !== 0 }
+    }
   }
   if (status === 503 && code === 'auth_unavailable') return { kind: code }
   if ((status === 404 || status === 409) && code === 'review_gone') return { kind: code }
@@ -195,6 +214,9 @@ function classify(status: number, error: unknown, headers: Headers): AdminFailur
     }
     if (code === 'under_review' || code === 'not_under_review') return { kind: code }
     if (code === 'nothing_to_review' || code === 'owner_publishes') return { kind: code }
+    if (code === 'guidelines_changed' || code === 'writers_full' || code === 'owner_writes') {
+      return { kind: code }
+    }
   }
   const daily = code === 'submit_limit' || code === 'profile_limit'
   if (status === 429 && daily && params?.limit !== undefined) {
@@ -208,6 +230,9 @@ function classify(status: number, error: unknown, headers: Headers): AdminFailur
     return { kind: code, seconds: waitSeconds(problem, headers) }
   }
   if (status === 429 && code === 'leave_busy') return { kind: code }
+  if (status === 429 && code === 'start_limit') {
+    return { kind: code, seconds: waitSeconds(problem, headers) }
+  }
   if (status === 410 && code === 'post_deleted') return { kind: 'deleted' }
   if (status === 400 && (code === 'validation_failed' || code === 'slug_taken')) {
     return { kind: 'validation', errors: errors ?? [] }
@@ -351,6 +376,11 @@ export function createAdminApi(authUrl: string) {
       call<void>(() => restoreSitePost({ ...options(DECISION_MS), path: { post_id: id } })),
     /** Which account this is. An API from before it answers 404. */
     me: () => call<AdminMe>(() => getAdminMe(options())),
+    /** The guidelines as dated now; answers 404 while open writing is off. */
+    openWriting: () => call<OpenWriting>(() => getOpenWriting(options())),
+    /** Takes the pen name, and with it the account starts to write. */
+    startWriting: (body: StartInput) =>
+      call<OwnProfile>(() => startWriting({ ...options(), body })),
     /** The caller's own usage and limits. An API from before them answers 404. */
     quota: () => call<AdminQuota>(() => getAdminQuota(options())),
     imageReadable,

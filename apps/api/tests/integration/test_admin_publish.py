@@ -664,7 +664,9 @@ async def test_语言随草稿与发布版本走__给已发布文章补选(
 def media_app(postgres_url: str) -> Iterator[FastAPI]:
     """The app with an image bucket, moto's."""
     with mock_aws():
-        yield build_app(postgres_url, media_bucket=BUCKET, s3_endpoint_url=ENDPOINT)
+        yield build_app(
+            postgres_url, media_bucket=BUCKET, s3_endpoint_url=ENDPOINT, open_writing=True
+        )
 
 
 async def test_发布只能引用自己的图片__引用别人未公开的图片(
@@ -776,7 +778,7 @@ async def test_发布与更新__站长以外的作者直接发布(
             row.user_id = WRITER
         await db_session.commit()
 
-    async with admin_client(postgres_url, sub=WRITER) as writer:
+    async with admin_client(postgres_url, sub=WRITER, open_writing=True) as writer:
         before = await writer.get(f"{_POSTS}/{post_id}")
         seen_before = await writer.get(f"{_PUBLIC}/hello")
         refused = await _publish(writer, post_id, 1)
@@ -801,7 +803,7 @@ async def test_发布与更新__站长以外的作者直接发布_答复不透�
     unfinished = await _draft(db_session, user_id=WRITER, title="", slug="unfinished")
     owners = await _draft(db_session, slug="owners")
 
-    async with admin_client(postgres_url, sub=WRITER) as writer:
+    async with admin_client(postgres_url, sub=WRITER, open_writing=True) as writer:
         answers = [
             await _publish(writer, post_id, version)
             for post_id, version in (

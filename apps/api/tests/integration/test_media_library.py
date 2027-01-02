@@ -33,6 +33,7 @@ from tests.integration.admin_client import (
     add_writer,
     admin_client,
     build_app,
+    open_writing_in,
 )
 from tests.integration.posts_factory import make_post
 from tests.integration.test_agent_drafts import _package
@@ -740,6 +741,7 @@ async def writers(
 ) -> AsyncIterator[tuple[httpx.AsyncClient, httpx.AsyncClient]]:
     """Two invited writers, sharing the app with the site owner."""
     await add_writer(db_session, WRITER)
+    open_writing_in(app)
     await add_writer(db_session, WRITER_B)
     async with (
         admin_client(postgres_url, app=app, sub=WRITER) as first,
@@ -863,6 +865,7 @@ async def test_图片页只显示自己的用量__各看各的(
 ) -> None:
     mb = 1024**2
     await add_writer(db_session, WRITER)
+    open_writing_in(app)
     db_session.add_all([_stored(300 * mb, None), _stored(24 * mb, WRITER)])
     await db_session.commit()
 
@@ -888,6 +891,7 @@ async def test_图片页只显示自己的用量__代存计入站长(
     app: FastAPI, postgres_url: str, author: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
     await add_writer(db_session, WRITER)
+    open_writing_in(app)
     state = app.state
     store = DraftStore(state.session_factory, state.storage, state.clock, state.reader_memory, SITE)
     package = _package("![一]({{a}})\n![二]({{b}})\n", {"a": png(20, 10), "b": png(30, 40)})

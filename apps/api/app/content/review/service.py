@@ -67,10 +67,11 @@ async def decided_soon(
 
 async def hold_writer(session: AsyncSession, user_id: str) -> None:
     """Hold the list row of the writer whose work the site owner decides on, before any other
-    lock; call it inside `decided_soon`."""
+    lock; call it inside `decided_soon`. A stop does not keep what the writer handed in before it
+    from being decided (add-open-writing D13)."""
     try:
         async with unless_writer_leaving(session):
-            await hold_membership(session, user_id)
+            await hold_membership(session, user_id, by_owner=True)
     except ForbiddenError, UnauthorizedError:
         # the writer has left, or the account is gone: the owner is told about what waited,
         # not about an account (design D16 of add-post-review)
