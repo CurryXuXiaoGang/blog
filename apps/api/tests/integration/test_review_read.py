@@ -214,6 +214,7 @@ async def test_查看提交的那一版__新文章(
             "changed": True,
             "first": True,
             "mixedScripts": False,
+            "uncommonLetters": False,
         },
         "changed": [],
     }
@@ -458,6 +459,22 @@ async def test_提示混用字母的笔名__审核详情原样给出笔名(
     assert WRITER not in response.text
 
 
+async def test_提示少见文字的笔名__审核详情(
+    writer: httpx.AsyncClient, owner: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    lisu = "\ua4da\ua4f4\ua4e3\ua4e3\ua4ec"
+    await make_profile(db_session, "jia", lisu, user_id=WRITER)
+    submission = await _submit(writer, db_session, await _draft(db_session))
+
+    profile = (await owner.get(f"{_REVIEWS}/{submission}")).json()["profile"]
+
+    assert (profile["name"], profile["mixedScripts"], profile["uncommonLetters"]) == (
+        lisu,
+        False,
+        True,
+    )
+
+
 async def _changed(
     writer: httpx.AsyncClient, owner: httpx.AsyncClient, session: AsyncSession, post_id: uuid.UUID
 ) -> list[str]:
@@ -532,6 +549,7 @@ async def test_审核页__变化项_和通过后读者看到的一致(
     stored = select(Post.title, Post.summary, Post.body_markdown, Post.tags, Post.language)
     stored = stored.where(Post.id == post_id)
     before = (await db_session.execute(stored)).mappings().one()
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)  # or nothing can be approved
     submission = await _submit(writer, db_session, post_id)
 
     told = (await owner.get(f"{_REVIEWS}/{submission}")).json()["changed"]

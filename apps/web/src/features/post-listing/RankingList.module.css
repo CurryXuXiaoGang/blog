@@ -1,0 +1,58 @@
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-block: var(--space-4);
+}
+
+.item + .item {
+  border-top: 1px solid var(--border);
+}
+
+/* As wide for one digit as for two, so that the titles line up. */
+.rank {
+  flex: none;
+  min-width: 1.6em;
+  color: var(--muted);
+  font-size: var(--text-xl);
+  font-weight: 600;
+  text-align: center;
+}
+
+.top {
+  color: var(--accent-text);
+}
+
+.body {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The byline's unseen tap area is 44px tall around the middle of this row: with this margin
+   and height it stays off the title above. */
+.meta {
+  min-height: var(--space-6);
+  margin-top: var(--space-3);
+}
+
+/* As in the post list: the padding of the title and the height of the byline give the space. */
+@media (max-width: 1023.98px) {
+  .item {
+    padding-block: var(--space-1);
+  }
+
+  .meta {
+    margin-top: 0;
+  }
+
+  /* A very short title is narrower than a finger. */
+  .body h3 > a {
+    min-width: var(--tap-target);
+  }
+}

@@ -216,9 +216,10 @@ async def test_从写作页进后台__概况给出待审核的数目(
 
     after = await owner.get(_SITE)
 
-    assert (before.status_code, before.json()) == (200, {"pendingPosts": 0})
-    assert after.json() == {"pendingPosts": (await owner.get(_REVIEWS)).json()["total"]}
-    assert after.json() == {"pendingPosts": 1}
+    assert (before.status_code, before.json()) == (200, {"pendingPosts": 0, "pendingProfiles": 0})
+    waiting = (await owner.get(_REVIEWS)).json()["total"]
+    assert after.json() == {"pendingPosts": waiting, "pendingProfiles": 0}
+    assert waiting == 1
 
 
 # Taking down

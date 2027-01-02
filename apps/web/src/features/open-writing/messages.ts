@@ -63,7 +63,7 @@ const en: typeof zh = {
   startFailed: 'That didn’t work. Please try again. What you typed is still here.',
 }
 
-const tables = { zh, en }
+export const tables = { zh, en }
 
 export function openWritingText(
   lang: Lang,

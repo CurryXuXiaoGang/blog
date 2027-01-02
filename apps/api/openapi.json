@@ -1440,10 +1440,7 @@
           },
           "profiles": {
             "items": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
+              "$ref": "#/components/schemas/TodoProfile"
             },
             "title": "Profiles",
             "type": "array"
@@ -1492,6 +1489,10 @@
           "seen": {
             "title": "Seen",
             "type": "string"
+          },
+          "uncommonLetters": {
+            "title": "Uncommonletters",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1501,7 +1502,8 @@
           "proposed",
           "seen",
           "proposedAt",
-          "mixedScripts"
+          "mixedScripts",
+          "uncommonLetters"
         ],
         "title": "PendingProfile",
         "type": "object"
@@ -1760,47 +1762,7 @@
         "title": "PostLink",
         "type": "object"
       },
-      "PostPage": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/PostSummary"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "page": {
-            "title": "Page",
-            "type": "integer"
-          },
-          "pageSize": {
-            "title": "Pagesize",
-            "type": "integer"
-          },
-          "total": {
-            "title": "Total",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "items",
-          "page",
-          "pageSize",
-          "total"
-        ],
-        "title": "PostPage",
-        "type": "object"
-      },
-      "PostStatus": {
-        "enum": [
-          "draft",
-          "published",
-          "unpublished"
-        ],
-        "title": "PostStatus",
-        "type": "string"
-      },
-      "PostSummary": {
+      "PostListItem": {
         "properties": {
           "author": {
             "anyOf": [
@@ -1831,6 +1793,17 @@
             "title": "Language",
             "type": "string"
           },
+          "likes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Likes"
+          },
           "publishedAt": {
             "format": "date-time",
             "title": "Publishedat",
@@ -1848,6 +1821,13 @@
             "title": "Summary",
             "type": "string"
           },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -1860,6 +1840,17 @@
           "url": {
             "title": "Url",
             "type": "string"
+          },
+          "views": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views"
           }
         },
         "required": [
@@ -1872,10 +1863,66 @@
           "updatedAt",
           "readingMinutes",
           "language",
-          "author"
+          "author",
+          "tags",
+          "views",
+          "likes"
         ],
-        "title": "PostSummary",
+        "title": "PostListItem",
         "type": "object"
+      },
+      "PostPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PostListItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "pageSize": {
+            "title": "Pagesize",
+            "type": "integer"
+          },
+          "sorts": {
+            "items": {
+              "enum": [
+                "latest",
+                "likes",
+                "views"
+              ],
+              "type": "string"
+            },
+            "title": "Sorts",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total",
+          "sorts"
+        ],
+        "title": "PostPage",
+        "type": "object"
+      },
+      "PostStatus": {
+        "enum": [
+          "draft",
+          "published",
+          "unpublished"
+        ],
+        "title": "PostStatus",
+        "type": "string"
       },
       "ProblemDetails": {
         "description": "RFC 9457 problem detail schema used by all error responses.",
@@ -2524,6 +2571,10 @@
           "seen": {
             "title": "Seen",
             "type": "string"
+          },
+          "uncommonLetters": {
+            "title": "Uncommonletters",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2534,7 +2585,8 @@
           "seen",
           "changed",
           "first",
-          "mixedScripts"
+          "mixedScripts",
+          "uncommonLetters"
         ],
         "title": "ReviewedProfile",
         "type": "object"
@@ -2712,10 +2764,15 @@
           "pendingPosts": {
             "title": "Pendingposts",
             "type": "integer"
+          },
+          "pendingProfiles": {
+            "title": "Pendingprofiles",
+            "type": "integer"
           }
         },
         "required": [
-          "pendingPosts"
+          "pendingPosts",
+          "pendingProfiles"
         ],
         "title": "SiteOverview",
         "type": "object"
@@ -3095,6 +3152,31 @@
           "isUpdate"
         ],
         "title": "TodoPost",
+        "type": "object"
+      },
+      "TodoProfile": {
+        "description": "A new pen name or bio that waits for the site owner: no account id and no bio.",
+        "properties": {
+          "penName": {
+            "title": "Penname",
+            "type": "string"
+          },
+          "proposedPenName": {
+            "title": "Proposedpenname",
+            "type": "string"
+          },
+          "submittedAt": {
+            "format": "date-time",
+            "title": "Submittedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "penName",
+          "proposedPenName",
+          "submittedAt"
+        ],
+        "title": "TodoProfile",
         "type": "object"
       },
       "TopPost": {
@@ -8596,6 +8678,21 @@
               ],
               "title": "Author"
             }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "latest",
+              "enum": [
+                "latest",
+                "likes",
+                "views"
+              ],
+              "title": "Sort",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -8618,6 +8715,16 @@
               }
             },
             "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
           }
         },
         "summary": "List Posts"

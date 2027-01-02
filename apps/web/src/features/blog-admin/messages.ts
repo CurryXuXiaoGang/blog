@@ -57,6 +57,8 @@ export const zh = {
   publicNow: '现在公开的是「{text}」',
   publicNowEmpty: '现在公开的是空的',
   mixedScripts: '这个笔名混用了两种以上字母，长得一样的字可能不是同一个。',
+  uncommonLetters: '这个笔名用了少见的文字，看起来可能像别的名字。',
+  siteUpdating: '网站正在更新，请过几分钟刷新页面再通过。',
   profileChanged: '作者刚改了资料，请重新看一遍再决定',
   profileMissing: '这位作者还没有填笔名，填好以后才能通过',
   nameTaken: '这个笔名已经被别人用了，没有发布。可以退回，请作者换一个。',
@@ -127,6 +129,17 @@ export const zh = {
   stopFailed: '没有停掉，请重试。',
   writerBusy: '还没有停掉：这位作者有操作没做完，请稍后再试。',
   resumeFailed: '没有恢复成功，请重试。',
+  profileChanges: '改了资料',
+  approveOnly: '通过',
+  approveProfileTitle: '通过这份资料？',
+  approveNameAndBio: '读者会看到新的笔名和简介。',
+  approveBio: '读者会看到新的简介。',
+  returnProfileTitle: '退回这份资料？',
+  returnProfileExplained: '作者会看到你写的原因，可以改好再提交。读者看到的内容不变。',
+  profileApproved: '已通过。',
+  profileGone: '这份资料已经不在等待审核了：可能作者改过，也可能已经处理过。',
+  profileBusy: '有别的操作正在处理这份资料，请稍后再试',
+  approveProfileFailed: '没有通过成功，请重试。',
 }
 
 export type AdminKey = keyof typeof zh
@@ -187,12 +200,14 @@ export const en: Record<AdminKey, string> = {
   publicNow: 'Readers now see “{text}”',
   publicNowEmpty: 'Readers now see nothing here',
   mixedScripts:
-    'This pen name mixes letters from more than one alphabet. Letters that look the same may not be.',
+    'This pen name mixes letters from more than one alphabet. Some letters may look the same but be different characters.',
+  uncommonLetters: 'This pen name uses uncommon characters, so it may look like a different name.',
+  siteUpdating: 'The site is being updated. Refresh this page in a few minutes to approve this.',
   profileChanged:
-    'The writer has just changed their profile. Please look at it again before you decide.',
+    'The author has just changed their profile. Please look at it again before you decide.',
   profileMissing: 'This author hasn’t set a pen name yet. You can approve this once they have.',
   nameTaken:
-    'Someone else already uses this pen name, so it wasn’t published. You can return it and ask the writer for another one.',
+    'Someone else already uses this pen name, so it wasn’t published. You can return it and ask the author for another one.',
   cancel: 'Cancel',
   giveBackTitle: 'Return this post?',
   giveBackExplained:
@@ -270,6 +285,19 @@ export const en: Record<AdminKey, string> = {
   writerBusy:
     'Not stopped yet: this author still has something in progress. Try again in a moment.',
   resumeFailed: 'It wasn’t allowed again. Please try again.',
+  profileChanges: 'Profile changes',
+  approveOnly: 'Approve',
+  approveProfileTitle: 'Approve this profile?',
+  approveNameAndBio: 'Readers will see the new pen name and bio.',
+  approveBio: 'Readers will see the new bio.',
+  returnProfileTitle: 'Return this profile?',
+  returnProfileExplained:
+    'The author sees your reason and can change it and try again. What readers see stays as it is.',
+  profileApproved: 'Approved.',
+  profileGone:
+    'This profile is no longer waiting. The author may have changed it, or it may already have been handled.',
+  profileBusy: 'Something else is being done with this profile. Please try again shortly.',
+  approveProfileFailed: 'It wasn’t approved. Please try again.',
 }
 
 const tables = { zh, en }

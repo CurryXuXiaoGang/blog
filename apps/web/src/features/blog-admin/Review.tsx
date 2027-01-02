@@ -7,8 +7,12 @@ import {
   isIdentityFailure,
   writeStyles as styles,
 } from '@/features/post-authoring'
-import { createAdminApi, type AdminFailure, type AdminResult } from '@/lib/admin-api'
-import type { ReviewDetail } from '@/lib/api-client'
+import {
+  createAdminApi,
+  type AdminFailure,
+  type AdminResult,
+  type SubmittedPost,
+} from '@/lib/admin-api'
 import { formatDateTime } from '@/lib/dates'
 import { htmlLang } from '@/lib/i18n/lang'
 import AdminShell from './AdminShell'
@@ -23,7 +27,7 @@ import { useAdminText } from './useAdminText'
 import { useRead } from './useRead'
 import { withAuthored } from './withAuthored'
 
-const FIELD_NAMES: Record<ReviewDetail['changed'][number], AdminKey> = {
+const FIELD_NAMES: Record<SubmittedPost['changed'][number], AdminKey> = {
   title: 'fieldTitle',
   summary: 'fieldSummary',
   slug: 'fieldSlug',
@@ -39,10 +43,10 @@ type Done = { said: AdminKey; url?: string }
 const isUnsure = (failure: AdminFailure) => failure.kind === 'network' || failure.kind === 'server'
 
 /** As readers will see it: a new name that waits becomes public with the post. */
-const nameOnceApproved = (detail: ReviewDetail) => detail.profile?.name ?? detail.penName
+const nameOnceApproved = (detail: SubmittedPost) => detail.profile?.name ?? detail.penName
 
 /** What the submission holds besides what readers see first. */
-function Details({ detail }: { detail: ReviewDetail }) {
+function Details({ detail }: { detail: SubmittedPost }) {
   const t = useAdminText()
   const { changed, language } = detail
   const name = nameOnceApproved(detail)
@@ -84,7 +88,7 @@ function Details({ detail }: { detail: ReviewDetail }) {
 }
 
 /** Every image the text names, shown or not, and the text itself with its line breaks marked. */
-function Hidden({ detail }: { detail: ReviewDetail }) {
+function Hidden({ detail }: { detail: SubmittedPost }) {
   const t = useAdminText()
   const lines = detail.bodyMarkdown.split('\n')
   return (
@@ -128,7 +132,7 @@ function Hidden({ detail }: { detail: ReviewDetail }) {
 
 export default function Review({ authUrl }: { authUrl: string }) {
   const api = useMemo(() => createAdminApi(authUrl), [authUrl])
-  const read = useCallback(async (): Promise<AdminResult<ReviewDetail>> => {
+  const read = useCallback(async (): Promise<AdminResult<SubmittedPost>> => {
     const id = new URLSearchParams(window.location.search).get('id')
     const gone = { ok: false, failure: { kind: 'review_gone' } } as const
     if (!id) return gone
@@ -146,7 +150,7 @@ export default function Review({ authUrl }: { authUrl: string }) {
   const [done, setDone] = useState<Done | null>(null)
   const [shown, setShown] = useState(false)
   /** What is on the page was refused as out of date; nothing is approved until it is replaced. */
-  const [outdated, setOutdated] = useState<ReviewDetail | null>(null)
+  const [outdated, setOutdated] = useState<SubmittedPost | null>(null)
   const said = useRef<HTMLParagraphElement>(null)
   /** Set at once, before the buttons are disabled: a second click sends nothing. */
   const sending = useRef(false)
@@ -207,7 +211,7 @@ export default function Review({ authUrl }: { authUrl: string }) {
     setAsking(action)
   }
 
-  function approveLines(post: ReviewDetail) {
+  function approveLines(post: SubmittedPost) {
     const values = { title: post.title, path: `/posts/${post.slug}/` }
     // The first stays a string: the dialog sets its title apart, in the post's language.
     const lines: ReactNode[] = [t(post.isUpdate ? 'approveUpdate' : 'approveNew', values)]
@@ -268,12 +272,14 @@ export default function Review({ authUrl }: { authUrl: string }) {
             <AuthNotice failure={failure.why} authUrl={authUrl} onRetry={() => setFailure(null)} />
           )}
           {failure && !identity && !asking && (
-            <p role="alert" className={`${styles.text} ${styles.failure}`}>
+            <p role="alert" className={`${styles.text} ${styles.failure} ${own.why}`}>
               {t(failureKey(failure.why, 'approveFailed'))}
             </p>
           )}
           {!detail.profile && failure?.why.kind !== 'profile_missing' && (
-            <p className={styles.text}>{t('profileMissing')}</p>
+            <p className={`${styles.text} ${own.why}`}>
+              {t(detail.profile === undefined ? 'siteUpdating' : 'profileMissing')}
+            </p>
           )}
           <div className={`${styles.choices} ${own.decide}`}>
             <button type="button" className={styles.button} onClick={() => ask('return')}>

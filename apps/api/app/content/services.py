@@ -19,8 +19,10 @@ from app.content.schemas import (
     MonthList,
     PostDetail,
     PostLink,
+    PostListItem,
     PostPage,
     PostSummary,
+    SortKey,
     TagCount,
     TagList,
 )
@@ -112,13 +114,25 @@ async def list_posts(
     language: Language | None = None,
     author: str | None = None,
     with_authors: bool,
+    with_views: bool,
+    with_likes: bool,
+    sort: SortKey = "latest",
+    likes_enabled: bool = False,
+    views_enabled: bool = False,
 ) -> PostPage:
+    sorts: list[SortKey] = ["latest"]
+    if likes_enabled:
+        sorts.append("likes")
+    if views_enabled:
+        sorts.append("views")
+    if sort not in sorts:
+        raise NotFoundError("没有这种排序", headers={"Cache-Control": "no-store"})
     key = None if tag is None else _wanted_key(tag)
     # nobody is found with the feature off, nor by what cannot be a handle (NUL included)
     if author is not None and not (with_authors and HANDLE.fullmatch(author)):
-        return PostPage(items=[], page=page, page_size=page_size, total=0)
+        return PostPage(items=[], page=page, page_size=page_size, total=0, sorts=sorts)
     total = await repositories.count_published(
-        session, tag_key=key, month=month, language=language, author=author
+        session, tag_key=key, month=month, language=language, author=author, sort=sort
     )
     offset = (page - 1) * page_size
     # past the end there is nothing to fetch, and a huge page would overflow the database offset
@@ -131,18 +145,32 @@ async def list_posts(
             month=month,
             language=language,
             author=author,
+            with_views=with_views,
+            with_likes=with_likes,
+            sort=sort,
         )
         if offset < total
         else []
     )
     return PostPage(
         items=[
-            _summary(post, slug, _byline(post, profile, with_authors=with_authors), public_site_url)
-            for post, slug, profile in rows
+            PostListItem(
+                **_summary(
+                    row.Post,
+                    row.slug,
+                    _byline(row.Post, row.AuthorProfile, with_authors=with_authors),
+                    public_site_url,
+                ).model_dump(),
+                tags=row.Post.tags,
+                views=row.views,
+                likes=row.likes,
+            )
+            for row in rows
         ],
         page=page,
         page_size=page_size,
         total=total,
+        sorts=sorts,
     )
 
 

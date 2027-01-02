@@ -12,6 +12,9 @@ import {
   stopSiteWriter,
   resumeSiteWriter,
   listReviews,
+  listProfileReviews,
+  approveProfileReview,
+  returnProfileReview,
   getReview,
   approveReview,
   deleteAdminMedia,
@@ -43,6 +46,7 @@ import {
   type Stopped,
   type ReviewDetail,
   type PendingReviewPage,
+  type PendingProfilePage,
   type Approved,
   type AdminMedia,
   type AdminMediaPage,
@@ -101,6 +105,7 @@ export type AdminFailure =
         | 'review_busy'
         /** A stop that waited for what the writer still has under way: they are not stopped. */
         | 'writer_busy'
+        | 'profile_busy'
         /** The writer changed the profile the site owner read, or has none to publish under. */
         | 'profile_changed'
         | 'not_restorable'
@@ -147,6 +152,9 @@ export type PostInputFields = Omit<PostFields, Later> & Partial<Pick<PostFields,
 /** What an answer from an older API lacks, it does not say: that is not the same as blank. */
 export type AdminPost = Omit<ApiPost, Later | 'review'> & Partial<Pick<ApiPost, Later | 'review'>>
 
+/** The same of a submission: an API from before profiles were approved says nothing of them. */
+export type SubmittedPost = Omit<ReviewDetail, 'profile'> & Partial<Pick<ReviewDetail, 'profile'>>
+
 /** What the generated client resolves to; without a response the request got no answer. */
 type Outcome<T> = { data?: T; error?: unknown; response?: Response }
 
@@ -192,6 +200,7 @@ function classify(status: number, error: unknown, headers: Headers): AdminFailur
       return { kind: code }
     }
   }
+  if (status === 429 && code === 'profile_busy') return { kind: code }
   if (status === 409 && code === 'not_restorable') return { kind: code }
   if (status === 409 && (code === 'profile_changed' || code === 'profile_missing')) {
     return { kind: code }
@@ -329,10 +338,25 @@ export function createAdminApi(authUrl: string) {
   return {
     /** The site owner's summary; to anyone else there is no such address. */
     site: () => call(() => readSiteOverview(options())),
-    reviews: (page: number) =>
-      call<PendingReviewPage>(() => listReviews({ ...options(), query: { page, page_size: 10 } })),
+    reviews: (page: number, pageSize = 10) =>
+      call<PendingReviewPage>(() =>
+        listReviews({ ...options(), query: { page, page_size: pageSize } }),
+      ),
+    /** The pen names and bios that wait; whose, goes in the body of a decision, not an address. */
+    profileReviews: (page: number, pageSize = 10) =>
+      call<PendingProfilePage>(() =>
+        listProfileReviews({ ...options(), query: { page, page_size: pageSize } }),
+      ),
+    approveProfile: (profileId: string, seen: string) =>
+      call<void>(() =>
+        approveProfileReview({ ...options(DECISION_MS), body: { profileId, seen } }),
+      ),
+    returnProfile: (profileId: string, seen: string, reason: string) =>
+      call<void>(() =>
+        returnProfileReview({ ...options(DECISION_MS), body: { profileId, seen, reason } }),
+      ),
     review: (id: string) =>
-      call<ReviewDetail>(() => getReview({ ...options(), path: { submission_id: id } })),
+      call<SubmittedPost>(() => getReview({ ...options(), path: { submission_id: id } })),
     // A decision waits up to 5 seconds for each lock: longer than the other calls.
     /** `profileSeen` is `profile.seen` of what the site owner read: nothing else is approved. */
     approve: (id: string, profileSeen: string) =>

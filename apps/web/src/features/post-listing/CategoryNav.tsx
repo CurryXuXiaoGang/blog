@@ -15,6 +15,8 @@ const ALL_ICON = (
   </>
 )
 
+const RANKING_ICON = <path d="M5 20v-8M12 20V4M19 20v-5" />
+
 const ICONS: Record<Category, React.ReactNode> = {
   AI: <path d="M11 4l1.8 5.2L18 11l-5.2 1.8L11 18l-1.8-5.2L4 11l5.2-1.8zM18.5 16v4M16.5 18h4" />,
   软件: <path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14" />,
@@ -89,8 +91,14 @@ function reveal({ currentTarget: row, target }: React.FocusEvent<HTMLUListElemen
   if (!whole) centre(row, target)
 }
 
+type Props = {
+  current: Category | 'ranking' | null
+  /** The ranking is there: the views are counted. */
+  ranking?: boolean
+}
+
 /** The categories, then all tags and the archive; `current` null is the home page's "All". */
-export default function CategoryNav({ current }: { current: Category | null }) {
+export default function CategoryNav({ current, ranking }: Props) {
   const { lang, t } = useI18n()
   const list = useRef<HTMLUListElement>(null)
 
@@ -103,6 +111,16 @@ export default function CategoryNav({ current }: { current: Category | null }) {
   }, [current, lang])
 
   const items = [
+    ...(ranking
+      ? [
+          {
+            category: 'ranking',
+            href: '/ranking',
+            label: NAV_TEXT[lang].ranking,
+            icon: RANKING_ICON,
+          },
+        ]
+      : []),
     { category: null, href: '/', label: NAV_TEXT[lang].all, icon: ALL_ICON },
     ...CATEGORIES.map((category) => ({
       category,

@@ -1,13 +1,18 @@
 import { writeStyles as styles } from '@/features/post-authoring'
 import type { ReviewedProfile } from '@/lib/api-client'
 import own from './blog-admin.module.css'
-import type { AdminKey } from './messages'
+import ProfileField from './ProfileField'
 import { useAdminText } from './useAdminText'
-import { withAuthored } from './withAuthored'
 
 /** Whether approving the post makes something of its writer's profile public too. */
-export const isPublishedToo = (profile: ReviewedProfile | null): profile is ReviewedProfile =>
-  profile !== null && (profile.first || profile.changed)
+export const isPublishedToo = (
+  profile: ReviewedProfile | null | undefined,
+): profile is ReviewedProfile => !!profile && (profile.first || profile.changed)
+
+/** What to point out about a pen name: one line at most, as mixed alphabets say more than rare
+ * letters do (design D33 of add-profile-review). */
+export const nameNote = (profile: { mixedScripts: boolean; uncommonLetters: boolean }) =>
+  profile.mixedScripts ? 'mixedScripts' : profile.uncommonLetters ? 'uncommonLetters' : null
 
 /**
  * What approving the post makes public besides it: the site owner approves only what stands here.
@@ -16,22 +21,7 @@ export const isPublishedToo = (profile: ReviewedProfile | null): profile is Revi
 export default function PublishedProfile({ profile }: { profile: ReviewedProfile }) {
   const t = useAdminText()
   const { current } = profile
-
-  function row(label: AdminKey, text: string, now: string | undefined) {
-    return (
-      <>
-        <dt>{t(label)}</dt>
-        <dd className={own.words}>
-          {text ? <bdi>{text}</bdi> : t('notFilledIn')}
-          {now !== undefined && now !== text && (
-            <span className={own.before}>
-              {now ? withAuthored(t, 'publicNow', { text: now }) : t('publicNowEmpty')}
-            </span>
-          )}
-        </dd>
-      </>
-    )
-  }
+  const odd = nameNote(profile)
 
   return (
     <section className={`${styles.card} ${own.panel}`} aria-labelledby="published-too">
@@ -39,12 +29,12 @@ export default function PublishedProfile({ profile }: { profile: ReviewedProfile
         {t('profileTitle')}
       </h2>
       <dl className={own.details}>
-        {row('penName', profile.name, current?.name)}
+        <ProfileField label="penName" next={profile.name} now={current?.name} />
         <dt>{t('pageAddress')}</dt>
         <dd>{`/authors/${profile.handle}/`}</dd>
-        {row('bio', profile.bio, current?.bio)}
+        <ProfileField label="bio" next={profile.bio} now={current?.bio} />
       </dl>
-      {profile.mixedScripts && <p className={styles.tip}>{t('mixedScripts')}</p>}
+      {odd && <p className={styles.tip}>{t(odd)}</p>}
     </section>
   )
 }

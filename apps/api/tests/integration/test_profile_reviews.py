@@ -89,6 +89,29 @@ def _code(response: httpx.Response) -> tuple[int, str]:
     return response.status_code, response.json()["code"]
 
 
+# -- the number on the admin pages --
+
+
+async def test_后台的栏目__概况的资料数和列表的总数一致(
+    site: _Site, db_session: AsyncSession
+) -> None:
+    async def counted() -> tuple[int, int]:
+        overview = await site.owner.get("/api/v1/admin/site")
+        listed = await site.owner.get(_LIST)
+        return overview.json()["pendingProfiles"], listed.json()["total"]
+
+    assert await counted() == (0, 0)
+    assert (await site.save(_NEW_NAME)).status_code == 200
+    # a writer who never published has nothing that waits on its own
+    never = await site.other.put(_PROFILE, json={"name": "乙二", "bio": ""})
+    assert never.status_code == 200, never.text
+    assert await counted() == (1, 1)
+    # taken off the list by hand: nobody could decide on it
+    await db_session.execute(delete(AuthorAccount).where(AuthorAccount.user_id == WRITER))
+    await db_session.commit()
+    assert await counted() == (0, 0)
+
+
 # -- the list --
 
 
@@ -107,6 +130,7 @@ async def test_单独审笔名和简介__列表给出新旧对照(site: _Site) -
         "seen": seen_of("jia", _NEW_NAME, _NEW_BIO),
         "proposedAt": "2030-01-01T02:00:00Z",
         "mixedScripts": False,
+        "uncommonLetters": False,
     }
 
 
@@ -379,6 +403,29 @@ async def test_审核时不露账号__别人读取与用错请求方法(
     assert await stored_rows(db_session) == before
 
 
+@pytest.mark.parametrize("decision", ["approve", "return"])
+@pytest.mark.parametrize(
+    "origin", ["https://evil.example", "null", None], ids=["别的网站", "null", "没有"]
+)
+async def test_审核时不露账号__来源不对时不能决定(
+    site: _Site, db_session: AsyncSession, decision: str, origin: str | None
+) -> None:
+    item = await _one_waiting(site)
+    stored = await _stored(db_session)
+    body = {"profileId": item["profileId"], "seen": item["seen"]}  # one that would be carried out
+    if decision == "return":
+        body["reason"] = _REASON
+    request = site.owner.build_request("POST", f"{_LIST}/{decision}", json=body)
+    del request.headers["origin"]
+    if origin is not None:
+        request.headers["origin"] = origin
+
+    response = await site.owner.send(request)
+
+    assert _code(response) == (403, "origin_not_allowed")
+    assert await _stored(db_session) == stored
+
+
 # -- mixed letters --
 
 
@@ -389,6 +436,17 @@ async def test_提示混用字母的笔名(site: _Site, name: str, mixed: bool) 
     item = await _one_waiting(site, name)
 
     assert (item["proposed"]["name"], item["mixedScripts"]) == (name, mixed)
+
+
+async def test_提示少见文字的笔名(site: _Site) -> None:
+    lisu = "\ua4ee\ua4d3\ua4df\ua4f2\ua4e0"
+    item = await _one_waiting(site, lisu)
+
+    assert (item["proposed"]["name"], item["mixedScripts"], item["uncommonLetters"]) == (
+        lisu,
+        False,
+        True,
+    )
 
 
 # -- at the same moment --

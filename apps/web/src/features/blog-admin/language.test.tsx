@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderIn } from '@/features/post-authoring/testLang'
 import type { AdminFailure } from '@/lib/admin-api'
 import type {
+  PendingProfile,
   PendingReview,
   ReviewDetail,
   ReviewedProfile,
@@ -26,9 +27,12 @@ import Review from './Review'
 const api = {
   site: vi.fn(),
   reviews: vi.fn(),
+  profileReviews: vi.fn(),
   review: vi.fn(),
   approve: vi.fn(),
   giveBack: vi.fn(),
+  approveProfile: vi.fn(),
+  returnProfile: vi.fn(),
   imageReadable: vi.fn(),
   sitePosts: vi.fn(),
   takeDown: vi.fn(),
@@ -58,7 +62,7 @@ const AUTH = 'https://curryxu.com'
 const ID = '00000000-0000-4000-8000-000000000001'
 const LANGS = ['zh', 'en'] as const
 /** What writers wrote: it stays as it is in both languages. */
-const AUTHORS = ['示例标题', '示例摘要', '示例标签', '示例正文', '示例简介', '林一']
+const AUTHORS = ['示例标题', '示例摘要', '示例标签', '示例正文', '示例简介', '林一', '林二']
 
 const ok = <T,>(data: T) => ({ ok: true, data })
 const failed = (failure: AdminFailure) => ({ ok: false, failure })
@@ -85,6 +89,7 @@ const profile = (over: Partial<ReviewedProfile> = {}): ReviewedProfile => ({
   changed: true,
   first: true,
   mixedScripts: false,
+  uncommonLetters: false,
   ...over,
 })
 const detail = (over: Partial<ReviewDetail> = {}): ReviewDetail => ({
@@ -184,6 +189,7 @@ const typeReason = (value: string) =>
 
 beforeEach(() => {
   Object.values(api).forEach((call) => call.mockReset())
+  api.profileReviews.mockResolvedValue(paged([]))
   api.site.mockResolvedValue(ok({ pendingPosts: 2 }))
   api.reviews.mockResolvedValue(paged([]))
   api.review.mockResolvedValue(ok(detail()))
@@ -231,6 +237,65 @@ describe.each(LANGS)('后台的中英文界面（%s）', (language) => {
     await show('pending')
     await act(() => new Promise((resolve) => setTimeout(resolve, 1100)))
     says('loading')
+    noOtherLanguage()
+  })
+
+  const waitingProfile = (over: Partial<PendingProfile> = {}): PendingProfile => ({
+    profileId: ID,
+    handle: 'jia',
+    current: { name: '林一', bio: '' },
+    proposed: { name: '林二', bio: '' },
+    seen: 'seen',
+    proposedAt: '2027-01-01T03:00:00Z',
+    mixedScripts: true,
+    uncommonLetters: false,
+    ...over,
+  })
+
+  it('待审核：资料修改与它的两个确认框', async () => {
+    api.profileReviews.mockResolvedValue(
+      paged([
+        waitingProfile({ current: { name: '林一', bio: '示例简介' } }),
+        waitingProfile({ profileId: 'b', proposed: { name: '林二', bio: '示例简介' } }),
+      ]),
+    )
+    await show('pending')
+    saysAll('profileChanges', 'penName', 'bio', 'notFilledIn', 'publicNowEmpty', 'mixedScripts')
+    says('publicNow', { text: '林一' })
+    noOtherLanguage()
+
+    const first = (key: AdminKey) => click(screen.getAllByRole('button', { name: t(key) })[0]!)
+    await first('approveOnly')
+    saysAll('approveProfileTitle', 'approveNameAndBio', 'approveOnly')
+    noOtherLanguage()
+    await answer('cancel')
+    await first('giveBack')
+    saysAll('returnProfileTitle', 'returnProfileExplained')
+    noOtherLanguage()
+
+    api.profileReviews.mockResolvedValue(
+      paged([waitingProfile({ proposed: { name: '林一', bio: '示例简介' } })]),
+    )
+    await show('pending')
+    await first('approveOnly')
+    says('approveBio')
+    noOtherLanguage()
+  })
+
+  it.each<[AdminKey, AdminFailure | null]>([
+    ['profileApproved', null],
+    ['profileGone', { kind: 'review_gone' }],
+    ['profileBusy', { kind: 'profile_busy' }],
+    ['nameTaken', invalid('name', 'name_taken')],
+    ['approveProfileFailed', { kind: 'server', status: 500 }],
+  ])('待审核：通过资料得到 %s', async (said, failure) => {
+    api.profileReviews.mockResolvedValue(paged([waitingProfile()]))
+    api.approveProfile.mockResolvedValue(failure ? failed(failure) : ok(undefined))
+    await show('pending')
+    await press('approveOnly')
+    await answer('approveOnly')
+    await act(async () => {})
+    says(said)
     noOtherLanguage()
   })
 
@@ -296,6 +361,16 @@ describe.each(LANGS)('后台的中英文界面（%s）', (language) => {
     api.review.mockResolvedValue(ok(detail({ penName: null, profile: null })))
     await show('review')
     says('profileMissing')
+    noOtherLanguage()
+
+    api.review.mockResolvedValue(ok(detail({ profile: profile({ uncommonLetters: true }) })))
+    await show('review')
+    says('uncommonLetters')
+    noOtherLanguage()
+
+    api.review.mockResolvedValue(ok({ ...detail(), profile: undefined }))
+    await show('review')
+    says('siteUpdating')
     noOtherLanguage()
   })
 
@@ -518,6 +593,11 @@ describe.each(LANGS)('后台的中英文界面（%s）', (language) => {
 })
 
 describe('字表', () => {
+  it('英文里写文章的人一律叫 author', () => {
+    const said = Object.keys(zh).map((key) => adminText('en', key as AdminKey))
+    expect(said.filter((text) => /\bwriters?\b/i.test(text))).toEqual([])
+  })
+
   it.each(LANGS)('每一句都在页面上见过（%s）', (language) => {
     expect(Object.keys(zh).filter((key) => !seen[language].has(key as AdminKey))).toEqual([])
   })

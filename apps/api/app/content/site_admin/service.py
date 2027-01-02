@@ -20,6 +20,7 @@ from app.content.admin_service import (
     try_again,
     unless_writer_leaving,
 )
+from app.content.authors.repositories import count_proposals
 from app.content.models import Post, PostStatus
 from app.content.review import service as review_service
 from app.content.review.repositories import count_submissions
@@ -95,7 +96,10 @@ class SiteAdminService:
         self.clock = clock
 
     async def overview(self) -> SiteOverview:
-        return SiteOverview(pending_posts=await count_submissions(self.session))
+        return SiteOverview(
+            pending_posts=await count_submissions(self.session),
+            pending_profiles=await count_proposals(self.session),
+        )
 
     async def list_posts(self, page: int, page_size: int) -> SitePostPage:
         total = await repositories.count_public(self.session)

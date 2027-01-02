@@ -56,7 +56,7 @@ export default function AdminShell(props: Props) {
         >
           {t('pending')}
           <span role="status" className={own.count}>
-            {result?.ok ? ` ${result.data.pendingPosts}` : ''}
+            {result?.ok ? ` ${result.data.pendingPosts + (result.data.pendingProfiles ?? 0)}` : ''}
           </span>
         </a>
         <a
