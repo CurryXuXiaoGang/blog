@@ -27,7 +27,7 @@
 
 ### Task 3: 列表接口给出 coverImageUrl
 
-- 提交：90abd694
+- 提交：4956fcad
 - 失败测试：`test_cover_candidates.py` 收集即报 `ImportError`（`cover_candidates` 还没有）；`test_post_covers.py` 6 failed / 2 passed（`coverImageUrl` 是 null，或没有语句读图片表），含「太大的图片换下一张」。
 - 一开始就通过、没见过失败的两条：「没有合格的」「等待审核的改动里的图」（功能没有时本来就是 null / 404，用来守住它）。
 - 不是先写测试的：很长正文的用时测试写在代码之后。`test_review_privacy.py` 的 `_SHOWN` 是实现之后才改的，没单独看它失败。
@@ -45,7 +45,7 @@
 
 ### Task 4: 列表每项显示小图
 
-- 提交：1f4565e4
+- 提交：d8920180
 - 失败测试：`pnpm --dir apps/web exec vitest run src/features/post-listing/PostList.test.tsx --maxWorkers=2` → 3 failed / 2 passed：列表里没有 `img`，也没有 `<source>`。
 - 一开始就通过、没见过失败的两条：「没有合格的」「不放小图」（功能没有时本来就没有图，用来守住它）。
 - 空白图：换之前新加的断言失败 1 failed / 4 passed（plan 给的 GIF 缺结尾）；无头 Chromium 直接读它得到 error，换后是 load（design D31）。
@@ -58,11 +58,20 @@
 | 源图 1600×5000 | 耗时 | 峰值常驻内存增量 |
 |---|---|---|
 | plan 指定的两种源图（合并给出范围） | 0.11–1.70 秒 | 3–43 MB |
-| 加了 design D24 以后：各格式在上限处做得出小图的样本 | 墙钟 0.12–3.11 秒，处理器 0.04–0.48 秒 | 4–92 MB |
-| 同上：解到处理器时限被停下的样本 | 墙钟 7.99–9.10 秒，处理器 2.00 秒 | 10 MB |
+| 加了 design D24 以后，做得出小图的样本 | 见下表 | 最多 92 MB |
+| 解到处理器时限被停下的样本 | 墙钟 7.99–9.10 秒，处理器 2.00 秒 | 10 MB |
 
-- D24 之后重量（2027-01-02，代码 8d444d2a，容器 `--cpus 0.25 --memory 1g`，本机负载 12–30）：每个样本至少 3 次。做得出小图的样本处理器时间都不到 0.5 秒、内存都不到 120 MB；个别几次墙钟时间超过 2 秒（最长 3.11 秒），处理器时间同样不到 0.5 秒，是本机忙。最慢的一个样本量了 8 次，墙钟中位数 2.01 秒。
-- 被时限停下的那种超过 2 秒墙钟时间：时限本身是 2 秒处理器时间，0.25 个 CPU 上约 8 秒。它只占一次名额，之后记住编号不再解（design D12、D17、D26）。
+加了 D24 以后，挑最慢的三种样本各量 14 次（容器 `--cpus 0.25 --memory 1g`，代码 419fa508）：
+
+| 样本 | 墙钟中位数 | 墙钟最长 | 超过 2 秒 | 处理器时间最多 |
+|---|---|---|---|---|
+| 甲 | 1.73 秒 | 2.99 秒 | 5 次 | 0.75 秒 |
+| 乙 | 1.40 秒 | 3.21 秒 | 2 次 | 0.51 秒 |
+| 丙 | 1.99 秒 | 3.00 秒 | 6 次 | 0.60 秒 |
+
+- **有几次超过 2 秒，接受（协调者决定，2027-01-02，design D34）。** 是电脑忙的时候量的（负载约 18–41），线上没有量过。这些是特意造的极端文件。
+- 做小图时文章列表会慢多少：后端容器限 0.25 个 CPU、1 GB，连续做 12 张最慢的小图，同时隔 0.2 秒请求一次列表（10 篇，每篇约 20 KB，负载 33–38）。平时中位数 0.01 秒、最长 0.09 秒（25 次）；做小图时中位数 0.18 秒、最长 0.77 秒（51 次），没有到 1 秒。网站容器没有一起限在这 0.25 个 CPU 里，所以线上可能更慢一些。
+- 解到处理器时限被停下的那种只占一次名额，之后记住编号不再解（design D12、D17、D26）。
 - 动图只有 GIF 能上传；会动的 PNG 与 WebP 在上传检查时就被拒。
 - 单张上限：处理器时间理论上约 2.7 秒（约 11 秒墙钟时间），实测最长的是一张被时限停下的，8.0 秒墙钟时间。理论上限比 10 秒排队时限长，那时排在后面的请求得到 503。
 - 这部分内存在原图读取的内存额度之外；没有对照线上网站与后端合起来的实际占用。
@@ -82,7 +91,7 @@
 
 ### 浏览器与镜像核对
 
-协调者运行，2027-01-02，代码 9acdc45d，自己起的一套 compose（项目名 covers-shots，单独的端口；没有用 `make e2e`）。
+实施会话运行，2027-01-02，Task 4 之后的代码，自己起的一套 compose（项目名 covers-shots，单独的端口；没有用 `make e2e`）。
 
 - Playwright：`post-covers.spec.ts`、`post-listing.spec.ts`、`post-quality.spec.ts` → 75 passed、4 skipped（截图用例）。
   本机之前几次失败出在这套环境自己：假登录服务每次启动换一把密钥而 api 还拿着旧的（401）；要重启 api 的用例用仓库的 compose 文件，起来的是另一个工作树的镜像；合并出来的 compose 文件把开关值固定住了。改用一份写明自己镜像的 compose 文件副本后全部通过。
@@ -98,14 +107,27 @@
 - 没有单独测试的：生成任务的引用（看不出行为差别）。
 - 通过：上面两个文件加 `test_layering.py` → 191 passed；`test_post_covers.py`、`test_media_thumbnails.py` → 27 passed；`uv run mypy .`、`uv run ruff check .`、`uv run ruff format --check .` 无问题；`tsc --noEmit`、`eslint e2e`、`prettier --check e2e` 退出 0。
 - 手机用例改过以后没有在浏览器里重跑。
-- 代码提交：7f4a0c99。
+- 代码提交：419fa508。
 
 ### 没跑
 
 - 整套 `make check`、`make e2e`（任务书：交给 GitHub）；`pip-audit`（CI 跑）。
 
-### 返修之后在最终代码上重跑（2027-01-02，代码 61915d28）
+### 返修之后在最终代码上重跑（2027-01-02，代码 419fa508）
 
 - 端到端（自己那套 compose，不是 `make e2e`）：`post-covers`、`post-listing`、`post-quality` → 75 passed、4 skipped（截图用例），含改过的手机用例；文章页首屏脚本 152088 字节。上面「改过的手机用例没在浏览器里跑过」之类的说法以这一条为准。
 - 后端相关测试 10 个文件一起跑：385 passed、6 failed。6 条都是「开关关着」的用例，原因是那个 shell 里带着我起环境用的开关变量；不带这些变量重跑那两个文件 → 72 passed。
 - `uv run mypy .`、`uv run ruff check .` 无问题；`make api-contract` 无改动。
+
+### 合并 PR 52 的 cf722aa4 与 main 之后（2027-01-02，代码 6623e0e4）
+
+- cf722aa4 带来 main 和 PR 56–61；之后再合 origin/main（PR 56、57 的合并提交），文件没有变化。三处冲突（`app/main.py`、`test_review_privacy.py`、`PostList.tsx`）两边都留：隐私测试里「最热」「排行榜」的接口回答也算进图片。
+- MODIFIED「公开文章列表接口」与归档后的主规格比过，只差 coverImageUrl，没有重写。
+- 没有新的界面文字，所以没有新字表要补进「中英文有没有漏」的检查。
+- 新加两条测试：排行榜页不放小图（一开始就通过，用来守住它）；同样的正文只找一次图（先失败：`AttributeError: _scanned`，design D33）。
+- 后端一份一份跑：`test_layering` 1、`test_thumbnails` 50、`test_cover_candidates` 141、`test_post_covers` 8、`test_media_thumbnails` 19、`test_review_privacy` 6、`test_media_serving` 36、`test_media_in_flight` 59、`test_post_list_api` 48、`test_post_list_sort_api` 25、`test_post_detail_api` 24，全部通过。`mypy`、`ruff check`、`ruff format --check` 无问题。
+- 网页：`vitest run src/features/post-listing src/app/page.test.tsx src/app/ranking/page.test.tsx src/app/tags src/styles --maxWorkers=2` → 9 个文件、251 passed；`tsc --noEmit`、`eslint src e2e`、`prettier --check src e2e` 退出 0。
+- 浏览器（自己那套 compose，design D33 之前的代码）：`post-covers`、`post-listing`、`post-quality`、`ranking` → 94 passed、4 skipped（截图用例）。
+- 文章页首屏脚本：改前 152902 字节（GitHub 在 cf722aa4 上量的），改后 152902 字节（本机），上限 153600。
+- 截图在合并后的代码上重拍 13 张：中文、英文、深浅色、1280、640、390、320、图打不开、排行榜。都没有横向滚动；390 与 320 没有请求小图，排行榜也没有。
+- `scripts/check-web-image.sh` 在合并之后没有在本机重跑，由 GitHub 的 `make check` 跑。
