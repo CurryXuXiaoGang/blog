@@ -131,6 +131,33 @@
 
 结论：没有代码层面的阻塞问题。归档前处理 C1，W1 请主人决定。
 
+### 增量复查 f38a580e（2027-01-02）
+
+- 范围：只看 `e9c33507..f38a580e`（W1 的分页、S1–S3）。不是新上下文：由做过上一轮协调、没参与实现的会话做。
+- **分页**：名单在前、停写后退出的在后，共用 `page`；`total` 数两种，`listed` 只数名单上的。页中换段、整页都是退出的人、名单为空、翻过末页，接口与页面都有测试。代码和规格、design D4 一致；旧字段 `left`、`DepartedWriter` 和「不分页」的说法没有残留。
+- **权限与隐私**：路由没改，三个接口仍只给站长（`test_admin_access.py` 通过）。退出的人在响应里除 `stoppedAt` 外都是 null，没有账号编号。
+- **没有得到明确回答时（D15）**：先重读再说结果。退出的人按停写时间判断，读到的范围盖不住原位置就按没办成说，不会误报成功。名单上的人只看当前页，别人退出使该行挪页时会说没办成；再点一次不会出错。
+- **中英文**：没有新增或改动文字；沿用的句子在 `language.test.tsx` 里两种语言都过。重读后的几种结果只用中文断言，用的是同一批句子。
+- **S1**：测试现在证明停写后退出的人开始写作得 403、恢复后得 201。**S3**：`plan.md` 两处已与 D10、D7 一致。
+
+本机（`f38a580e`）：
+
+| 命令 | 结果 |
+|---|---|
+| `uv run ruff check .`、`ruff format --check .`、`mypy .` | 通过；260 个源文件 |
+| `uv run pytest`：后台作者与文章、权限、停写、开始写作、退出、原因登记 | 352 passed |
+| `npx vitest run src/features/blog-admin src/lib src/styles` | 762 passed |
+| `tsc --noEmit`、`eslint .`、`prettier --check src` | 通过 |
+| `make api-contract` | Contract check PASSED |
+| `openspec validate add-writer-controls --strict`、`.sdd/scripts/check.sh` | valid；58 passed, 0 failed |
+| `make e2e E2E_ARGS="blog-admin.spec.ts"`（开跑前端口、容器、进程空闲 60 秒） | 26 passed |
+
+上一节「复查之后的修改」里本机失败的「审核页 / 通过」这次通过；那次失败的原因仍没有查实。
+
+GitHub：`e9c33507` 的 `ci` 与 `sdd-check` 通过。`f38a580e` **没有跑任何检查**：PR 与 `main` 冲突（`mergeable: CONFLICTING`）。本次没有解冲突。
+
+结论：**CRITICAL 1、WARNING 0、SUGGESTION 0**。W1、S1–S3 已解决。C1 仍在：tasks 3.3 未勾选，且 `f38a580e` 之后还没有整套 `make check` 与 `make e2e` 的结果，解完冲突后以 GitHub 为准。
+
 ## Baseline Compliance
 
 核对人与时间同上，代码 `d3ca79ca`。规划基线 `c49b8619` 之后 `docs/baseline/` 有变化（开放写作、分类导航、能力地图），与本设计没有冲突。
@@ -139,7 +166,7 @@
 |---|---|---|
 | arch §3 分层与依赖 | 通过 | 路由只调服务，SQL 在 repositories，`core/writers` 不引 `content`；网页经 `lib/admin-api.ts` 与生成的客户端，跨 feature 只经 `index.ts` |
 | arch §3 接口约定 | 通过 | 在 `/api/v1/admin/` 下；错误为 problem+json；分页默认 10 最大 50；只新增，`api-contract` 随 `make check` 通过 |
-| arch §3 列表分页 | 偏离 | 「已退出」不分页，见 W1 |
+| arch §3 列表分页 | 通过 | `f38a580e` 起名单与停写后退出的人合成一个分页列表（W1 已解决） |
 | arch §3 个人数据按 `user_id` | 偏离（沿用） | 后台看所有作者，同 `add-blog-admin`；design.md 已写 |
 | arch §3 数据库与迁移 | 不适用 | 无迁移 |
 | arch §4 编码 | 通过 | ruff、mypy strict、tsc、eslint；没有 `any`、散落的 `fetch`、拼接 SQL；日志不含账号编号 |
