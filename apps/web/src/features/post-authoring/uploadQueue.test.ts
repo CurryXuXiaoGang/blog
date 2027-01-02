@@ -153,6 +153,12 @@ describe('在写作页插入图片 / 上传队列', () => {
       { key: 'dailyLimit', values: { n: 50 } },
     ],
     [{ kind: 'login_required' }, { key: 'signInRequired' }],
+    [
+      { kind: 'writing_stopped', stoppedAt: 1799129002, canLeave: true },
+      { key: 'writingStopped', values: { time: '2027-01-05 14:03:22' } },
+    ],
+    [{ kind: 'writing_paused' }, { key: 'writingPaused' }],
+    [{ kind: 'not_started' }, { key: 'notStarted' }],
     [{ kind: 'refused', code: 'upload_busy' }, { key: 'uploadBusy' }],
     [{ kind: 'refused', code: 'upload_timeout' }, { key: 'slowTimeout' }],
     [

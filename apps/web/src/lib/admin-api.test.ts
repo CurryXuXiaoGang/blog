@@ -310,6 +310,21 @@ describe('接口结果归类', () => {
       { kind: 'server', status: 429 },
     ],
     [
+      '资料修改的次数_429 profile_limit',
+      () => problem(429, 'profile_limit', { params: { limit: 10 }, retryAfterSeconds: 60 }),
+      { kind: 'profile_limit', limit: 10, until: 1_798_380_060_000 },
+    ],
+    [
+      '资料修改的次数_429 没说还要等多久',
+      () => problem(429, 'profile_limit', { params: { limit: 10 } }),
+      { kind: 'profile_limit', limit: 10 },
+    ],
+    [
+      '资料修改的次数_429 缺 params',
+      () => problem(429, 'profile_limit'),
+      { kind: 'server', status: 429 },
+    ],
+    [
       '等待审核时不能改_409 under_review',
       () => problem(409, 'under_review'),
       { kind: 'under_review' },
@@ -684,6 +699,56 @@ describe('退出写作与导出', () => {
   })
 })
 
+describe('开放写作的答复', () => {
+  const START = {
+    name: '林一',
+    handle: 'linyi',
+    bio: '',
+    guidelinesVersion: '2027-01-01',
+    agreed: true,
+  }
+
+  it.each([
+    [403, 'not_started', {}, { kind: 'not_started' }],
+    [403, 'writing_paused', {}, { kind: 'writing_paused' }],
+    [
+      403,
+      'writing_stopped',
+      { params: { stoppedAt: 1799129002, canLeave: 1 } },
+      { kind: 'writing_stopped', stoppedAt: 1799129002, canLeave: true },
+    ],
+    [
+      403,
+      'writing_stopped',
+      { params: { stoppedAt: 1799129002, canLeave: 0 } },
+      { kind: 'writing_stopped', stoppedAt: 1799129002, canLeave: false },
+    ],
+    [409, 'guidelines_changed', {}, { kind: 'guidelines_changed' }],
+    [409, 'writers_full', {}, { kind: 'writers_full' }],
+    [409, 'owner_writes', {}, { kind: 'owner_writes' }],
+    [429, 'start_limit', { retryAfterSeconds: 7201 }, { kind: 'start_limit', seconds: 7201 }],
+  ] as const)('开始写作 / %i %s 认得出来', async (status, code, extra, failure) => {
+    answer([() => problem(status, code, extra)])
+
+    expect(await api.startWriting(START)).toEqual(failed(failure))
+  })
+
+  it.each([[201], [200]])('开始写作 / %i 都是成功，请求体是那五项', async (status) => {
+    answer([() => json(status, { name: '林一', handle: 'linyi', bio: '' })])
+
+    expect(await api.startWriting(START)).toMatchObject({ ok: true })
+    expect(new URL(requests[0]!.url).pathname).toBe('/api/v1/me/writing')
+    expect(new URL(requests[0]!.url).search).toBe('')
+    expect(await requests[0]!.json()).toEqual(START)
+  })
+
+  it('开始写作 / 现在的守则版本从开关接口读', async () => {
+    answer([() => json(200, { guidelinesVersion: '2027-02-02' })])
+
+    expect(await api.openWriting()).toEqual({ ok: true, data: { guidelinesVersion: '2027-02-02' } })
+  })
+})
+
 describe('博客后台的接口', () => {
   const admin = () => createAdminApi(AUTH)
   const sentLines = () =>
@@ -700,12 +765,15 @@ describe('博客后台的接口', () => {
     await admin().site()
     await admin().reviews(2)
     await admin().review(ID)
-    await admin().approve(ID)
+    await admin().approve(ID, 'seen')
     await admin().giveBack(ID, '请注明出处')
     await admin().sitePosts(3)
     await admin().takeDown(ID, '含他人电话')
     await admin().takeDown(ID)
     await admin().restore(ID)
+    await admin().writers(2)
+    await admin().stopWriter(ID)
+    await admin().resumeWriter('2027-01-05T06:03:22Z')
 
     const site = '/api/v1/admin/site'
     const reviews = '/api/v1/admin/reviews'
@@ -713,12 +781,15 @@ describe('博客后台的接口', () => {
       `GET ${site}`,
       `GET ${reviews}?page=2&page_size=10`,
       `GET ${reviews}/${ID}`,
-      `POST ${reviews}/${ID}/approve`,
+      `POST ${reviews}/${ID}/approve {"profileSeen":"seen"}`,
       `POST ${reviews}/${ID}/return {"reason":"请注明出处"}`,
       `GET ${site}/posts?page=3&page_size=10`,
       `POST ${site}/posts/${ID}/unpublish {"reason":"含他人电话"}`,
       `POST ${site}/posts/${ID}/unpublish {}`,
       `POST ${site}/posts/${ID}/restore`,
+      `GET ${site}/writers?page=2&page_size=10`,
+      `POST ${site}/writers/stop {"profileId":"${ID}"}`,
+      `POST ${site}/writers/resume {"stoppedAt":"2027-01-05T06:03:22Z"}`,
     ])
   })
 
@@ -727,9 +798,42 @@ describe('博客后台的接口', () => {
     [409, 'review_gone'],
     [429, 'writer_leaving'],
     [429, 'review_busy'],
+    [429, 'writer_busy'],
     [409, 'not_restorable'],
+    [409, 'profile_changed'],
+    [409, 'profile_missing'],
   ])('博客后台 / %i %s 认得出', async (status, code) => {
     answer([() => problem(status, code)])
-    expect(await admin().approve(ID)).toEqual({ ok: false, failure: { kind: code } })
+    expect(await admin().approve(ID, 'seen')).toEqual({ ok: false, failure: { kind: code } })
+  })
+})
+
+describe('待审核里的资料', () => {
+  const PROFILES = '/api/v1/admin/profile-reviews'
+
+  it('在待审核里处理资料修改 / 资料编号只放请求正文，不进网址', async () => {
+    answer([() => json(200, {})])
+    await api.profileReviews(2, 50)
+    answer([() => new Response(null, { status: 204 })])
+    await api.approveProfile(ID, 'abc')
+    await api.returnProfile(ID, 'abc', '不能冒充别人')
+
+    const sent = await Promise.all(
+      requests.map(async (request) => {
+        const { pathname, search } = new URL(request.url)
+        const body = await request.clone().text()
+        return [`${request.method} ${pathname}${search}`, body && JSON.parse(body)]
+      }),
+    )
+    expect(sent).toEqual([
+      [`GET ${PROFILES}?page=2&page_size=50`, ''],
+      [`POST ${PROFILES}/approve`, { profileId: ID, seen: 'abc' }],
+      [`POST ${PROFILES}/return`, { profileId: ID, seen: 'abc', reason: '不能冒充别人' }],
+    ])
+  })
+
+  it('暂时处理不了 / 429 profile_busy 认得出', async () => {
+    answer([() => problem(429, 'profile_busy')])
+    expect(await api.approveProfile(ID, 'abc')).toEqual(failed({ kind: 'profile_busy' }))
   })
 })

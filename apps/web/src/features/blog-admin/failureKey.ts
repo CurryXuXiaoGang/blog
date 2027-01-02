@@ -5,10 +5,14 @@ import type { AdminKey } from './messages'
 export function failureKey(failure: AdminFailure, otherwise: AdminKey): AdminKey {
   if (failure.kind === 'writer_leaving') return 'writerLeaving'
   if (failure.kind === 'review_busy') return 'reviewBusy'
+  if (failure.kind === 'writer_busy') return 'writerBusy'
+  if (failure.kind === 'profile_changed') return 'profileChanged'
+  if (failure.kind === 'profile_missing') return 'profileMissing'
   if (failure.kind === 'validation') {
     const codes = failure.errors.map((error) => error.code)
     if (codes.includes('slug_taken')) return 'slugTaken'
     if (codes.includes('missing_image')) return 'missingImage'
+    if (codes.includes('name_taken')) return 'nameTaken'
   }
   return otherwise
 }

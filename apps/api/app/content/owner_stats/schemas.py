@@ -75,9 +75,16 @@ class TodoPost(CamelModel):
     is_update: bool
 
 
+class TodoProfile(CamelModel):
+    """A new pen name or bio that waits for the site owner: no account id and no bio."""
+
+    pen_name: str  # the one readers see now
+    proposed_pen_name: str  # the same when only the bio changes
+    submitted_at: datetime
+
+
 class OwnerTodo(CamelModel):
     posts: list[TodoPost]
     posts_total: int
-    # pen names and bios do not wait for review yet: always empty
-    profiles: list[dict[str, str]]
+    profiles: list[TodoProfile]
     profiles_total: int

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import Row, and_, func, or_, select
 from sqlalchemy import exists as sql_exists
@@ -12,6 +12,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.content.media.models import Media
 from app.content.models import Post, PostStatus, PostWorkingCopy
 from app.core.db.ownership import owned_by
+from app.core.writers import REMOVED_OWNER
 
 
 async def find(session: AsyncSession, media_id: uuid.UUID, *, owner_id: str | None) -> Media | None:
@@ -173,7 +174,9 @@ async def stored_bytes(
 
 async def stored_bytes_guests(session: AsyncSession, *, deleted_after: datetime) -> int:
     """The same over every account but the site owner's, as a total only."""
+    # leaving writes the start of the day, up to a day before the deletion itself
+    left = and_(Media.user_id == REMOVED_OWNER, _listed(deleted_after - timedelta(days=1)))
     statement = select(func.coalesce(func.sum(Media.size_bytes), 0)).where(
-        Media.user_id.is_not(None), _listed(deleted_after)
+        Media.user_id.is_not(None), or_(_listed(deleted_after), left)
     )
     return (await session.execute(statement)).scalar_one()

@@ -5,7 +5,7 @@
 # 不需要重新指定；回滚只换镜像，不会把线上规格改回模板里的值。
 # 后端用的值（仓库地址、日志组、数据库地址、密钥 ARN、图片桶名、任务角色）不沿用现有栈，取自 base 栈输出；
 # 只运行站点时图片桶名与任务角色传空。
-# 功能开关 AuthorProfilesEnabled 不传，沿用现有栈：还没有这个参数的栈传现值会读到空。
+# 功能开关 AuthorProfilesEnabled、OpenWritingEnabled 不传，沿用现有栈：还没有这个参数的栈传现值会读到空。
 # 用法：deploy/rollback.sh <标签>
 set -euo pipefail
 # shellcheck source=lib/common.sh

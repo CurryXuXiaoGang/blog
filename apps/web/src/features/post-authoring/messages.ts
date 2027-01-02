@@ -18,6 +18,13 @@ export const zh = {
   allSaved: '已保存',
   profileMissing: '还没有作者资料',
   profileFailed: '资料读不出来',
+  nameWaiting: '等待站长通过，读者现在看到的是「{name}」。',
+  bioWaiting: '新简介等待站长通过，读者现在看到的还是旧的。',
+  changeWaiting: '等待站长通过。',
+  awaitsFirstPost: '站长通过你的第一篇文章后，笔名、主页地址和简介会一起公开。',
+  profileLimit: '24 小时内最多改 {n} 次资料，{time} 以后可以再改',
+  profileChanged: '作者刚改了资料，请重新看一遍再决定',
+  profileBusy: '有别的操作正在处理这份资料，请稍后再试',
   pageMissing: '页面不存在',
   bylineName: '发布后署名「{name}」',
   bylineNameForWriters: '通过后署名「{name}」',
@@ -48,6 +55,12 @@ export const zh = {
   signInRequired: '需要登录',
   mfaRequired: '需要两步验证',
   notAuthor: '这个账号没有写作权限',
+  notStarted: '先填一下笔名',
+  startWritingLink: '开始写作',
+  writingStopped: '站长在 {time}（北京时间）停了你的写作',
+  writingStoppedAppeal: '不同意可以写信到 support@curryxu.com，并附上这个时间。',
+  writingPaused: '写作暂时关闭',
+  writingPausedPublic: '已公开的文章照常显示。',
   unconfirmed: '登录状态无法确认',
   authUnavailable: '暂时无法确认身份',
   signIn: '去登录',
@@ -80,6 +93,7 @@ export const zh = {
   notUnderReview: '文章不在等待审核',
   writerLeaving: '这位作者正在退出或注销，请稍后再试',
   reviewBusy: '有别的操作正在处理这篇文章，请稍后再试',
+  writerNoPenName: '这位作者还没有填笔名，填好以后才能通过',
   requiredToPublish: '发布前必须填写',
   requiredToPublishForWriters: '提交审核前必须填写',
   slugRule: '只能用小写字母、数字和连字符，最多 100 个字符',
@@ -320,6 +334,8 @@ export const zh = {
   downloadTitle: '下载我的内容',
   downloadIncludes:
     'ZIP 里有你的草稿、已发布和已下线文章的原文与标题等信息、还没更新到线上的修改、图片和公开资料。',
+  downloadReviews:
+    '还有审核状态、提交时间和站长写的原因，没通过的笔名和简介，开始写作和停写的时间，以及同意的守则版本。',
   downloadLimit:
     '每 24 小时最多导出 3 次；内容没变时，15 分钟内重新下载不另算（同一份最多请求 30 次）。',
   downloadZip: '下载 ZIP',
@@ -334,14 +350,20 @@ export const zh = {
   downloadSpent: '这一份导出已被请求 30 次，不能再下载；24 小时内的 3 次也用完了',
   checkAgain: '重新查看',
   leaveTitle: '退出写作',
-  leaveIntro: '退出后你不再是这个博客的作者。需要留一份内容的话，请先下载。',
+  leaveIntro: '退出后，要重新点「开始写作」才能再写。需要留一份内容的话，请先下载。',
+  leaveIntroClosed:
+    '写作现在暂时关闭。退出后，要等重新开放、再点「开始写作」才能再写。需要留一份内容的话，请先下载。',
+  leaveIntroStopped:
+    '你的写作已被站长停掉，退出后也不能重新开始。退出后我们会留下你的账号编号和停写时间，防止重新开始；恢复写作或注销账号时删除。需要留一份内容的话，请先下载。',
+  leaveReading: '你的点赞、收藏和昵称不受影响，可以在「{page}」页面导出或删除。',
+  readerPage: '我的',
   leaveWhat: '已写的内容怎么处理',
   leaveDelete: '删除全部内容',
   leaveDeleteHint:
-    '文章马上不再公开，内容清空。图片移入回收区，30 天后删除。用过的文章地址和主页地址不再分配给别人。笔名和简介删除。',
+    '文章马上不再公开，内容清空，等待审核和没通过的内容一起删除。图片移入回收区，30 天后删除。笔名和简介删除。用过的文章地址不再分配给别人；有文章公开过的，主页地址也不再分配给别人。',
   leaveKeep: '保留已发布文章，署名改为已注销的作者',
   leaveKeepHint:
-    '保留的文章会一直公开，你以后不能再修改、下线或删除它们，即使重新成为作者也不行。保留的是原文，正文里写到的姓名等信息也会留着。草稿、已下线文章、还没更新到线上的修改和这些文章没用到的图片会删除：图片移入回收区，30 天后删除。笔名和简介删除，用过的文章地址和主页地址不再分配给别人。',
+    '保留的文章会一直公开，你以后不能再修改、下线或删除它们，即使重新成为作者也不行。保留的是原文，正文里写到的姓名等信息也会留着。草稿、已下线文章、等待审核和没通过的内容、还没更新到线上的修改和这些文章没用到的图片会删除：图片移入回收区，30 天后删除。笔名和简介删除。用过的文章地址不再分配给别人；有文章公开过的，主页地址也不再分配给别人。',
   leaveAgree: '我知道退出后不能撤销',
   leaveNeedsAgree: '勾选「我知道退出后不能撤销」后才能退出',
   leaveAction: '退出写作',
@@ -365,6 +387,17 @@ export const en: Record<WriteKey, string> = {
   allSaved: 'Saved',
   profileMissing: 'No author profile yet',
   profileFailed: 'Your profile can’t be loaded',
+  nameWaiting: 'Waiting for the site owner’s approval. Readers still see “{name}”.',
+  bioWaiting:
+    'Your new bio is waiting for the site owner’s approval. Readers still see the old one.',
+  changeWaiting: 'Waiting for the site owner’s approval.',
+  awaitsFirstPost:
+    'Your pen name, page address and bio become public once the site owner approves your first post.',
+  profileLimit:
+    'You can change your profile up to {n} times in 24 hours. You can change it again after {time}.',
+  profileChanged:
+    'The author has just changed their profile. Please look at it again before you decide.',
+  profileBusy: 'Something else is being done with this profile. Please try again shortly.',
   pageMissing: 'Page not found',
   bylineName: 'Published under the name “{name}”',
   bylineNameForWriters: 'Published under the name “{name}” once approved',
@@ -395,6 +428,12 @@ export const en: Record<WriteKey, string> = {
   signInRequired: 'Sign-in required',
   mfaRequired: 'Two-step verification required',
   notAuthor: 'This account can’t write posts',
+  notStarted: 'Choose a pen name first',
+  startWritingLink: 'Start writing',
+  writingStopped: 'The site owner stopped your writing on {time} (Beijing time)',
+  writingStoppedAppeal: 'If you disagree, email support@curryxu.com and include this time.',
+  writingPaused: 'Writing is paused for now',
+  writingPausedPublic: 'Your public posts stay up.',
   unconfirmed: 'Couldn’t confirm your sign-in',
   authUnavailable: 'Can’t verify who you are right now',
   signIn: 'Sign in',
@@ -432,6 +471,7 @@ export const en: Record<WriteKey, string> = {
   notUnderReview: 'This post isn’t waiting for review',
   writerLeaving: 'This author is leaving the blog or deleting their account. Try again in a moment',
   reviewBusy: 'Something else is being done with this post. Try again in a moment',
+  writerNoPenName: 'This author hasn’t set a pen name yet. You can approve this once they have.',
   requiredToPublish: 'Required before publishing',
   requiredToPublishForWriters: 'Required before submitting for review',
   slugRule: 'Use lowercase letters, numbers and hyphens, up to 100 characters',
@@ -687,6 +727,8 @@ export const en: Record<WriteKey, string> = {
   downloadTitle: 'Download your content',
   downloadIncludes:
     'The ZIP holds your drafts, the text, titles and other details of your published and unpublished posts, the changes you haven’t published yet, your images and your public profile.',
+  downloadReviews:
+    'It also holds review states, when you submitted and the site owner’s reasons, any pen name and bio not approved, when you started and were stopped from writing, and the version of the guidelines you agreed to.',
   downloadLimit:
     'Up to 3 exports in 24 hours. Downloading the same content again within 15 min isn’t counted (up to 30 requests).',
   downloadZip: 'Download ZIP',
@@ -703,14 +745,21 @@ export const en: Record<WriteKey, string> = {
   checkAgain: 'Check again',
   leaveTitle: 'Stop writing here',
   leaveIntro:
-    'After leaving you are no longer an author of this blog. Download your content first if you want a copy.',
+    'After leaving, you need to choose “Start writing” again before you can write here. Download your content first if you want a copy.',
+  leaveIntroClosed:
+    'Writing is paused for now. After leaving, you can write here again only once it reopens and you choose “Start writing” again. Download your content first if you want a copy.',
+  leaveIntroStopped:
+    'The site owner has stopped your writing, and leaving doesn’t let you start again. After you leave we keep your account ID and the time you were stopped, so that writing can’t be started again; both are deleted when your writing is restored or your account is deleted. Download your content first if you want a copy.',
+  leaveReading:
+    'Your likes, favorites and nickname aren’t affected; you can export or delete them on “{page}”.',
+  readerPage: 'My page',
   leaveWhat: 'What happens to what you wrote',
   leaveDelete: 'Delete everything',
   leaveDeleteHint:
-    'Your posts stop being public at once and their content is erased. Images go to a recycle area and are deleted after 30 days. Post addresses you used and your page address are never given to anyone else. Your pen name and bio are deleted.',
+    'Your posts stop being public at once and their content is erased, along with anything waiting for review or not approved. Images go to a recycle area and are deleted after 30 days. Your pen name and bio are deleted. Post addresses you used are never given to anyone else; if any of your posts was ever public, neither is your page address.',
   leaveKeep: 'Keep published posts, signed “Former author”',
   leaveKeepHint:
-    'Kept posts stay public. You can never edit, unpublish or delete them again, even if you become an author again. The text is kept as it is, including any name or other detail written in it. Drafts, unpublished posts, changes you haven’t published and images these posts don’t use are deleted; the images go to a recycle area for 30 days. Your pen name and bio are deleted, and the addresses you used are never given to anyone else.',
+    'Kept posts stay public. You can never edit, unpublish or delete them again, even if you become an author again. The text is kept as it is, including any name or other detail written in it. Drafts, unpublished posts, anything waiting for review or not approved, changes you haven’t published and images these posts don’t use are deleted; the images go to a recycle area for 30 days. Your pen name and bio are deleted. Post addresses you used are never given to anyone else; if any of your posts was ever public, neither is your page address.',
   leaveAgree: 'I understand this can’t be undone',
   leaveNeedsAgree: 'Tick “I understand this can’t be undone” to leave',
   leaveAction: 'Stop writing here',

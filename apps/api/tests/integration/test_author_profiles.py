@@ -1,15 +1,22 @@
 from __future__ import annotations
 
+import asyncio
 import json
+import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select, text, update
+from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.authors import repositories
 from app.content.authors.models import AuthorProfile
+from app.content.interactions.models import PostViewCount
+from app.content.models import Post, PostStatus
+from app.core.quota import lock_quota
 from tests.integration.admin_client import (
     AUTHOR,
     SITE,
@@ -19,6 +26,7 @@ from tests.integration.admin_client import (
     add_writer,
     admin_client,
     build_app,
+    publish_as_owner_approved,
     same_app_client,
 )
 from tests.integration.overlap import overlapped
@@ -34,7 +42,7 @@ async def writer(postgres_url: str, db_session: AsyncSession) -> AsyncIterator[h
     await make_profile(db_session, "curry", "curry", user_id=None)
     await make_profile(db_session, "linyi", "林一", user_id=WRITER, bio="旧简介")
     await add_writer(db_session, WRITER)
-    app = build_app(postgres_url, author_profiles_enabled=True)
+    app = build_app(postgres_url, open_writing=True)
     async with admin_client(postgres_url, app=app, sub=WRITER) as ac:
         yield ac
 
@@ -58,13 +66,17 @@ async def test_维护自己的资料__改笔名(writer: httpx.AsyncClient, db_se
     read = await writer.get(_PROFILE)
     post = await writer.get("/api/v1/posts/a")
 
-    expected = {"handle": "linyi", "name": "林二", "bio": "写工具"}
-    assert before.json() == {"handle": "linyi", "name": "林一", "bio": "旧简介"}
+    public = {"handle": "linyi", "name": "林一", "bio": "旧简介", "isPublic": True}
+    public |= {"awaitsFirstPost": False}
+    proposal = {"name": "林二", "bio": "写工具", "state": "pending", "reason": None}
+    expected = public | {"proposal": proposal}
+    assert before.json() == public | {"proposal": None}
     assert (saved.status_code, saved.json()) == (200, expected)
     assert read.json() == expected
-    assert post.json()["author"] == {"handle": "linyi", "name": "林二", "departed": False}
+    # the byline stays until the site owner approves
+    assert post.json()["author"] == {"handle": "linyi", "name": "林一", "departed": False}
     assert WRITER not in saved.text + read.text
-    assert await _stored(db_session) == {("curry", "curry", ""), ("linyi", "林二", "写工具")}
+    assert await _stored(db_session) == _UNTOUCHED
 
 
 async def test_维护自己的资料__站长改自己的资料(
@@ -77,7 +89,8 @@ async def test_维护自己的资料__站长改自己的资料(
         # only the case of its own name changes: no conflict with itself
         response = await owner.put(_PROFILE, json={"name": "Curry", "bio": ""})
 
-    assert response.json() == {"handle": "curry", "name": "Curry", "bio": ""}
+    public = {"proposal": None, "isPublic": True, "awaitsFirstPost": False}
+    assert response.json() == {"handle": "curry", "name": "Curry", "bio": ""} | public
 
 
 async def test_维护自己的资料__长度按码点计(writer: httpx.AsyncClient) -> None:
@@ -86,19 +99,25 @@ async def test_维护自己的资料__长度按码点计(writer: httpx.AsyncClie
 
     response = await writer.put(_PROFILE, json=content)
 
-    assert (response.status_code, response.json()) == (200, {"handle": "linyi", **content})
+    never = {"proposal": None, "isPublic": False, "awaitsFirstPost": True}
+    assert (response.status_code, response.json()) == (200, {"handle": "linyi", **content} | never)
 
 
 @pytest.mark.parametrize(
     ("field", "value", "code"),
     [
-        ("name", "CURRY", "name_taken"),
-        ("name", " curry ", "name_taken"),
+        ("name", "CURRY", "name_reserved"),
+        ("name", " curry ", "name_reserved"),
         ("name", "已注销的作者", "name_reserved"),
         ("name", "Former author", "name_reserved"),
         ("name", "Former  author", "name_reserved"),
         ("name", "Former\u3000author", "name_reserved"),
         ("name", "FORMER AUTHOR", "name_reserved"),
+        ("name", "已注销的作者 · Former author", "name_reserved"),
+        ("name", "已注销的作者 · former author", "name_reserved"),
+        ("name", "未署名 · Unsigned", "name_reserved"),
+        ("name", "未署名 · unsigned", "name_reserved"),
+        ("name", "未署名  ·  UNSIGNED", "name_reserved"),
         ("name", "", "name_length"),
         ("name", "   ", "name_length"),
         ("name", "名" * 31, "name_length"),
@@ -194,7 +213,7 @@ async def test_维护自己的资料__主页地址只读(
 
 async def test_维护自己的资料__没有资料不新建(postgres_url: str, db_session: AsyncSession) -> None:
     await add_writer(db_session, WRITER_B)
-    app = build_app(postgres_url, author_profiles_enabled=True)
+    app = build_app(postgres_url, open_writing=True)
 
     async with admin_client(postgres_url, app=app, sub=WRITER_B) as client:
         answers = [
@@ -257,7 +276,7 @@ async def test_维护自己的资料__并发改同名一成一败(
     await make_profile(db_session, "yi", "乙", user_id=WRITER_B)
     await add_writer(db_session, WRITER)
     await add_writer(db_session, WRITER_B)
-    app = build_app(postgres_url, author_profiles_enabled=True)
+    app = build_app(postgres_url, open_writing=True)
 
     async with (
         admin_client(postgres_url, app=app, sub=WRITER) as first,
@@ -291,7 +310,7 @@ async def test_作者公开资料__公开接口不带账号信息(
     one = await reader.get("/api/v1/authors/linyi")
 
     assert (listed.status_code, listed.json()) == (200, {"items": [expected]})
-    assert (one.status_code, one.json()) == (200, expected)
+    assert (one.status_code, one.json()) == (200, {**expected, "views": None})
     assert WRITER not in listed.text + one.text
     assert AUTHOR not in listed.text + one.text
 
@@ -315,6 +334,94 @@ async def test_作者主页__只列本人已发布的文章__篇数(
     assert (await reader.get("/api/v1/authors/curry")).json()["postCount"] == 1
 
 
+async def _read_posts(session: AsyncSession) -> None:
+    """Jia has two published posts read 10 and 5 times, an unpublished one read 100 times and a
+    draft; the site owner has one read 7 times."""
+    await make_profile(session, "curry", "curry", user_id=None)
+    await make_profile(session, "jia", "甲", user_id=WRITER)
+    for slug, status, owner, views in (
+        ("a", "published", WRITER, 10),
+        ("b", "published", WRITER, 5),
+        ("c", "unpublished", WRITER, 100),
+        ("d", "draft", WRITER, None),
+        ("e", "published", None, 7),
+    ):
+        at = None if status == "draft" else _DAY[0]
+        post = await make_post(session, slug, status=status, published_at=at, user_id=owner)
+        if views is not None:
+            session.add(PostViewCount(post_id=post.id, views=views))
+    await session.commit()
+
+
+async def test_作者的阅读总数__只算已发布(postgres_url: str, db_session: AsyncSession) -> None:
+    await _read_posts(db_session)
+    await make_profile(db_session, "yi", "乙", user_id=WRITER_B)
+    # published, and not read yet: nothing is counted for it
+    await make_post(db_session, "f", published_at=_DAY[0], user_id=WRITER_B)
+    app = build_app(postgres_url, author_profiles_enabled=True, view_count_enabled=True)
+
+    async with admin_client(postgres_url, app=app, cookie=None, origin=None) as client:
+        jia = (await client.get("/api/v1/authors/jia")).json()
+        owner = (await client.get("/api/v1/authors/curry")).json()
+        unread = (await client.get("/api/v1/authors/yi")).json()
+        await db_session.execute(
+            update(Post).where(Post.title == "b").values(status=PostStatus.UNPUBLISHED)
+        )
+        await db_session.commit()
+        after = (await client.get("/api/v1/authors/jia")).json()
+
+    assert (jia["views"], owner["views"], unread["views"]) == (15, 7, 0)
+    assert after["views"] == 10
+
+
+async def test_作者的阅读总数__开关关着(postgres_url: str, db_session: AsyncSession) -> None:
+    await _read_posts(db_session)
+    app = build_app(postgres_url, author_profiles_enabled=True, view_count_enabled=False)
+
+    async with admin_client(postgres_url, app=app, cookie=None, origin=None) as client:
+        response = await client.get("/api/v1/authors/jia")
+
+    assert response.json() == {
+        "handle": "jia",
+        "name": "甲",
+        "bio": "",
+        "postCount": 2,
+        "views": None,
+    }
+
+
+async def test_作者的阅读总数__读失败(
+    postgres_url: str,
+    db_session: AsyncSession,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _fail(session: AsyncSession, *_: object) -> None:
+        # the database refuses it, which leaves the transaction aborted unless a savepoint holds it
+        await session.execute(text("SELECT 1/0"))
+
+    await _read_posts(db_session)
+    await db_session.execute(
+        update(AuthorProfile).where(AuthorProfile.handle == "jia").values(bio="写工具")
+    )
+    await db_session.commit()
+    monkeypatch.setattr(repositories, "sum_views", _fail)
+    app = build_app(postgres_url, author_profiles_enabled=True, view_count_enabled=True)
+
+    async with admin_client(postgres_url, app=app, cookie=None, origin=None) as client:
+        response = await client.get("/api/v1/authors/jia")
+
+    assert (response.status_code, response.json()) == (
+        200,
+        {"handle": "jia", "name": "甲", "bio": "写工具", "postCount": 2, "views": None},
+    )
+    (warning,) = [record for record in caplog.records if record.levelname == "WARNING"]
+    assert "DataError" in warning.getMessage()
+    assert "SELECT" not in caplog.text
+    assert WRITER not in caplog.text
+    assert warning.exc_info is None
+
+
 async def test_首页作者列表__站长排第一其余按首次发布时间(
     reader: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
@@ -332,17 +439,66 @@ async def test_首页作者列表__站长排第一其余按首次发布时间(
     assert [item["handle"] for item in items] == ["curry", "zz-early", "aa-late"]
 
 
-async def test_作者主页__没有已发布文章(
+async def test_作者主页__还没有已发布文章(
     reader: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    await make_profile(db_session, "yi", "乙", user_id=WRITER)
-    await make_post(db_session, "draft", status="draft", published_at=None, user_id=WRITER)
+    await make_profile(db_session, "curry", "curry", user_id=None)
+    await make_profile(db_session, "yi", "乙", user_id=WRITER, bio="乙的简介")
+    for slug, owner in (("owners", None), ("yis", WRITER)):
+        await make_post(db_session, slug, status="draft", published_at=None, user_id=owner)
 
-    one = await reader.get("/api/v1/authors/yi")
+    owner_page = await reader.get("/api/v1/authors/curry")
     listed = await reader.get("/api/v1/authors")
 
-    assert (one.status_code, one.json()["postCount"]) == (200, 0)
+    assert (owner_page.status_code, owner_page.json()["postCount"]) == (200, 0)
     assert listed.json() == {"items": []}
+    # the writer's page and post list answer exactly as for an address nobody has
+    for path in ("/api/v1/authors/{}", "/api/v1/posts?author={}"):
+        theirs = await reader.get(path.format("yi"))
+        nobodys = await reader.get(path.format("nobody"))
+
+        assert (theirs.status_code, theirs.headers.raw, theirs.content) == (
+            nobodys.status_code,
+            nobodys.headers.raw,
+            nobodys.content,
+        )
+        assert "乙" not in theirs.text
+    assert (await reader.get("/api/v1/authors/yi")).status_code == 404
+
+
+async def test_作者主页__第一篇通过与最后一篇下线(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await make_profile(db_session, "linyi", "林一", user_id=WRITER)
+    await add_writer(db_session, WRITER)
+    app = build_app(postgres_url, open_writing=True)
+    post_id = str(uuid.uuid4())
+    url = f"/api/v1/admin/posts/{post_id}"
+    draft = {
+        "id": post_id,
+        "slug": "first",
+        "title": "第一篇",
+        "summary": "摘要",
+        "bodyMarkdown": "正文",
+        "tags": [],
+        "language": "zh",
+    }
+
+    async with (
+        admin_client(postgres_url, app=app, sub=WRITER) as writer,
+        same_app_client(app, sub=None) as reader,
+    ):
+        created = await writer.post("/api/v1/admin/posts", json=draft)
+        assert created.status_code == 201, created.text
+        before = (await reader.get("/api/v1/authors/linyi")).status_code
+        await publish_as_owner_approved(app, writer, post_id)
+        approved = (await reader.get("/api/v1/authors/linyi")).status_code
+        version = (await writer.get(url)).json()["version"]
+        hidden = await writer.post(f"{url}/unpublish", json={"version": version})
+        assert hidden.status_code == 200, hidden.text
+        after = (await reader.get("/api/v1/authors/linyi")).status_code
+
+    assert (before, approved, after) == (404, 200, 404)
 
 
 @pytest.mark.parametrize("handle", ["nobody", "NOBODY", "a%00b"])
@@ -386,3 +542,238 @@ async def test_作者资料功能开关__默认关闭(
         listed = (await client.get("/api/v1/posts")).json()["items"]
         assert [item["author"] for item in listed] == [None]
         assert (await client.get("/api/v1/posts/a")).json()["author"] is None
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["\u0301\u0308", "\u2800", "\ue000", "林\u2800一"],
+    ids=ascii,
+)
+async def test_维护自己的资料__看不见的笔名(
+    writer: httpx.AsyncClient, db_session: AsyncSession, name: str
+) -> None:
+    response = await writer.put(_PROFILE, json={"name": name, "bio": "新简介"})
+
+    assert response.status_code == 400, response.text
+    assert [(e["field"], e["code"], e["message"]) for e in response.json()["errors"]] == [
+        ("name", "name_invalid", "含有不允许的字符")
+    ]
+    assert await _stored(db_session) == _UNTOUCHED
+
+
+async def test_维护自己的资料__常见的名字都能用(writer: httpx.AsyncClient) -> None:
+    names = ["林一", "田中さくら", "José", "Łukasz", "O'Neil", "🌸", "\u2764\ufe0f", "👍🏽"]
+    saved = []
+    for name in names:
+        response = await writer.put(_PROFILE, json={"name": name, "bio": ""})
+        assert response.status_code == 200, response.text
+        saved.append((await writer.get(_PROFILE)).json()["name"])
+
+    assert saved == names
+
+
+async def test_作者公开资料__公开查询不读没通过的列(
+    reader: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await make_profile(db_session, "linyi", "林一", user_id=WRITER)
+    await make_post(db_session, "a", published_at=_DAY[0], user_id=WRITER)
+    sent: list[str] = []
+
+    def _record(conn: object, cursor: object, statement: str, *args: object) -> None:
+        sent.append(statement)
+
+    event.listen(Engine, "before_cursor_execute", _record)
+    try:
+        for path in ("/api/v1/authors", "/api/v1/authors/linyi", "/api/v1/posts/a"):
+            assert (await reader.get(path)).status_code == 200
+    finally:
+        event.remove(Engine, "before_cursor_execute", _record)
+
+    assert any("author_profiles.name" in statement for statement in sent)
+    assert not [statement for statement in sent if "proposed_" in statement]
+
+
+_RESERVED_ERROR = ("name", "name_reserved", "这个笔名是保留名，不能使用")
+_TAKEN_ERROR = ("name", "name_taken", "这个笔名已经有人用了")
+
+
+def _errors(response: httpx.Response) -> list[tuple[str, str, str]]:
+    assert response.status_code == 400, response.text
+    return [(e["field"], e["code"], e["message"]) for e in response.json()["errors"]]
+
+
+async def _propose(
+    session: AsyncSession, handle: str, name: str, *, reason: str | None = None
+) -> None:
+    """A name waiting for the site owner, or sent back with a reason."""
+    await session.execute(
+        update(AuthorProfile)
+        .where(AuthorProfile.handle == handle)
+        .values(
+            proposed_name=name,
+            proposed_bio="",
+            proposed_at=_DAY[0] if reason is None else None,
+            proposal_reason=reason,
+        )
+    )
+    await session.commit()
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "站长",
+        "CurryXu",
+        "Ad-min",
+        "c.u r_r y",
+        "ｃｕｒｒｙ",
+        "\u0441urry",
+        "\u03bfwner",
+        "r00t",
+    ],
+    ids=ascii,
+)
+async def test_不能冒用的笔名__保留名的各种写法与形近字母(
+    writer: httpx.AsyncClient, db_session: AsyncSession, name: str
+) -> None:
+    response = await writer.put(_PROFILE, json={"name": name, "bio": "新简介"})
+
+    assert _errors(response) == [_RESERVED_ERROR]
+    assert await _stored(db_session) == _UNTOUCHED
+
+
+async def test_不能冒用的笔名__只是含有保留名(writer: httpx.AsyncClient) -> None:
+    for name in ("小站长日记", "Curry的猫"):
+        response = await writer.put(_PROFILE, json={"name": name, "bio": ""})
+
+        assert (response.status_code, response.json()["name"]) == (200, name), response.text
+
+
+async def test_不能冒用的笔名__站长改名后新笔名也受保护(
+    writer: httpx.AsyncClient, postgres_url: str, db_session: AsyncSession
+) -> None:
+    app = build_app(postgres_url, open_writing=True)
+    async with admin_client(postgres_url, app=app) as owner:
+        assert (await owner.put(_PROFILE, json={"name": "Nova", "bio": ""})).status_code == 200
+
+    for name in ("nova", "N\u043eva"):
+        response = await writer.put(_PROFILE, json={"name": name, "bio": "新简介"})
+
+        assert _errors(response) == [_TAKEN_ERROR]
+    assert await _stored(db_session) == {("curry", "Nova", ""), ("linyi", "林一", "旧简介")}
+
+
+async def test_不能冒用的笔名__站长用保留名(postgres_url: str, db_session: AsyncSession) -> None:
+    await make_profile(db_session, "curry", "curry", user_id=None)
+    app = build_app(postgres_url, author_profiles_enabled=True)
+
+    async with admin_client(postgres_url, app=app) as owner:
+        for name in ("站长", "curryxu", "curry"):
+            response = await owner.put(_PROFILE, json={"name": name, "bio": ""})
+            assert (response.status_code, response.json()["name"]) == (200, name), response.text
+        for name in ("已注销的作者", "Former author"):
+            response = await owner.put(_PROFILE, json={"name": name, "bio": ""})
+            assert _errors(response) == [_RESERVED_ERROR]
+
+    assert await _stored(db_session) == {("curry", "curry", "")}
+
+
+@pytest.mark.parametrize("waiting", [False, True], ids=["public", "pending"])
+@pytest.mark.parametrize(
+    ("theirs", "sent"),
+    [("Anna", "\u0410nna"), ("林二", "林二"), ("Same Name", "same-name")],
+    ids=ascii,
+)
+async def test_不能冒用的笔名__和别的作者形近(
+    writer: httpx.AsyncClient, db_session: AsyncSession, theirs: str, sent: str, waiting: bool
+) -> None:
+    await make_profile(db_session, "yi", "乙" if waiting else theirs, user_id=WRITER_B)
+    if waiting:
+        await _propose(db_session, "yi", theirs)
+    before = await _stored(db_session)
+
+    response = await writer.put(_PROFILE, json={"name": sent, "bio": "新简介"})
+
+    assert _errors(response) == [_TAKEN_ERROR]
+    assert await _stored(db_session) == before
+
+
+async def test_不能冒用的笔名__退回的与自己等待中的笔名不占用(
+    writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await make_profile(db_session, "yi", "乙", user_id=WRITER_B)
+    await _propose(db_session, "yi", "Anna", reason="不能冒充别人")
+    await _propose(db_session, "linyi", "Bella")
+
+    for name in ("\u0410nna", "Bella"):
+        response = await writer.put(_PROFILE, json={"name": name, "bio": ""})
+
+        assert response.status_code == 200, response.text
+
+
+async def test_不能冒用的笔名__笔名没变时不比也不拿查重锁(
+    writer: httpx.AsyncClient, postgres_url: str, db_session: AsyncSession
+) -> None:
+    # two names that pass for each other, as could be saved before they were compared
+    await make_profile(db_session, "curry", "Nova", user_id=None)
+    await make_profile(db_session, "linyi", "N\u043eva", user_id=WRITER)
+    app = build_app(postgres_url, open_writing=True)
+
+    async with admin_client(postgres_url, app=app) as owner:
+        await lock_quota(db_session, "pen-names")  # held by someone else
+        async with asyncio.timeout(30):
+            answers = [
+                await writer.put(_PROFILE, json={"name": "N\u043eva", "bio": "改"}),
+                await owner.put(_PROFILE, json={"name": "Nova", "bio": "改"}),
+            ]
+        await db_session.rollback()
+
+    assert [a.status_code for a in answers] == [200, 200], [a.text for a in answers]
+
+
+async def test_不能冒用的笔名__两位作者同时改成形近的名字一成一败(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await make_profile(db_session, "linyi", "林一", user_id=WRITER)
+    await make_profile(db_session, "yi", "乙", user_id=WRITER_B)
+    await add_writer(db_session, WRITER)
+    await add_writer(db_session, WRITER_B)
+    app = build_app(postgres_url, open_writing=True)
+
+    async with (
+        admin_client(postgres_url, app=app, sub=WRITER) as first,
+        same_app_client(app, sub=WRITER_B) as second,
+    ):
+        answers = await overlapped(
+            db_session,
+            first.put(_PROFILE, json={"name": "Anna", "bio": ""}),
+            second.put(_PROFILE, json={"name": "\u0410nna", "bio": ""}),
+            table="author_profiles",
+        )
+
+    assert answers[0].status_code == 200, answers[0].text
+    assert _errors(answers[1]) == [_TAKEN_ERROR]
+    assert await _stored(db_session) == {("linyi", "Anna", ""), ("yi", "乙", "")}
+
+
+async def test_不能冒用的笔名__站长与作者同时互换笔名(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await make_profile(db_session, "curry", "Nova", user_id=None)
+    await make_profile(db_session, "linyi", "林一", user_id=WRITER)
+    await add_writer(db_session, WRITER)
+    app = build_app(postgres_url, open_writing=True)
+
+    async with (
+        admin_client(postgres_url, app=app) as owner,
+        same_app_client(app, sub=WRITER) as writer,
+    ):
+        answers = await overlapped(
+            db_session,
+            owner.put(_PROFILE, json={"name": "林一", "bio": ""}),
+            writer.put(_PROFILE, json={"name": "Nova", "bio": ""}),
+            table="author_profiles",
+        )
+
+    assert [_errors(answer) for answer in answers] == [[_TAKEN_ERROR]] * 2
+    assert await _stored(db_session) == {("curry", "Nova", ""), ("linyi", "林一", "")}

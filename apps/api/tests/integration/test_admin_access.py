@@ -23,7 +23,7 @@ from app.core import admin
 from app.core.quota import KeyedWindowCounter
 from app.core.readers.models import DeletedAccount
 from app.core.schemas import CamelModel
-from app.core.writers import AuthorAccount, is_listed
+from app.core.writers import AuthorAccount, WriterRecord, find_writer
 from tests.integration.admin_client import (
     AUTHOR,
     SITE,
@@ -40,6 +40,7 @@ from tests.integration.admin_client import (
 _POSTS = "/api/v1/admin/posts"
 _PROBE = "/api/v1/admin/probe"
 _REVIEWS = "/api/v1/admin/reviews"
+_PROFILE_REVIEWS = "/api/v1/admin/profile-reviews"
 _SITE = "/api/v1/admin/site"
 _NO_STORE = "private, no-store"
 _LIMIT = 1024 * 1024
@@ -173,14 +174,14 @@ async def test_写作接口只对作者开放__名单里的作者(
 ) -> None:
     await add_writer(db_session, WRITER)
 
-    async with admin_client(postgres_url, sub=WRITER) as client:
+    async with admin_client(postgres_url, sub=WRITER, open_writing=True) as client:
         listed = await client.get(_POSTS)
         await db_session.execute(delete(AuthorAccount).where(AuthorAccount.user_id == WRITER))
         await db_session.commit()
         removed = await client.get(_POSTS)
 
     assert listed.status_code == 200, listed.text
-    _assert_refused(removed, 403, "not_author")
+    _assert_refused(removed, 403, "not_started")
 
 
 async def test_旧凭据再写入__名单里的作者注销后写作接口也拒绝(
@@ -209,14 +210,14 @@ async def test_旧凭据再写入__注销通知在守卫查询之间提交仍是
 ) -> None:
     await add_writer(db_session, WRITER)
 
-    async def after_the_notice(session: AsyncSession, user_id: str) -> bool:
+    async def after_the_notice(session: AsyncSession, user_id: str) -> WriterRecord:
         # what the notice commits: the marker, and the account off the list
         db_session.add(DeletedAccount(user_id=user_id))
         await db_session.execute(delete(AuthorAccount).where(AuthorAccount.user_id == user_id))
         await db_session.commit()
-        return await is_listed(session, user_id)
+        return await find_writer(session, user_id)
 
-    monkeypatch.setattr(admin, "is_listed", after_the_notice)
+    monkeypatch.setattr(admin, "find_writer", after_the_notice)
 
     async with admin_client(postgres_url, sub=WRITER) as client:
         response = await client.get(_POSTS)
@@ -268,10 +269,10 @@ async def test_写作接口只对作者开放__名单查询失败不放行(
 ) -> None:
     await add_writer(db_session, WRITER)
 
-    async def unreachable(session: AsyncSession, user_id: str) -> bool:
+    async def unreachable(session: AsyncSession, user_id: str) -> WriterRecord:
         raise OperationalError("SELECT", {}, ConnectionError("database is gone"))
 
-    monkeypatch.setattr(admin, "is_listed", unreachable)
+    monkeypatch.setattr(admin, "find_writer", unreachable)
 
     async with admin_client(postgres_url, sub=WRITER) as client:
         response = await client.get(_POSTS)
@@ -294,7 +295,7 @@ async def test_写作接口只对作者开放__放行后带出归属(
 ) -> None:
     await add_writer(db_session, WRITER)
     await add_writer(db_session, AUTHOR)  # listing the owner changes nothing
-    app = build_app(postgres_url)
+    app = build_app(postgres_url, open_writing=True)
     probe = APIRouter(
         prefix=_PROBE,
         route_class=admin_router.route_class,
@@ -321,7 +322,7 @@ async def test_本机备份按账号分开__账号区分值(postgres_url: str, d
 
     answers = []
     for sub in (AUTHOR, WRITER, WRITER_B):
-        async with admin_client(postgres_url, sub=sub) as client:
+        async with admin_client(postgres_url, sub=sub, open_writing=True) as client:
             answers.append(await client.get("/api/v1/admin/me"))
 
     assert [r.status_code for r in answers] == [200, 200, 200], answers[0].text
@@ -530,9 +531,9 @@ def _admin_operations(app: FastAPI) -> set[tuple[str, str]]:
 
 
 def _review_operations(operations: set[tuple[str, str]]) -> set[tuple[str, str]]:
-    """Those of reviewing and of the admin pages: nobody but the site owner is told that they
-    exist."""
-    hidden = (f"{_REVIEWS}/", f"{_SITE}/")
+    """Those of reviewing, of pen names and bios too, and of the admin pages: nobody but the site
+    owner is told that they exist."""
+    hidden = (f"{_REVIEWS}/", f"{_PROFILE_REVIEWS}/", f"{_SITE}/")
     return {(method, path) for method, path in operations if f"{path}/".startswith(hidden)}
 
 
@@ -541,6 +542,9 @@ _SITE_OPERATIONS = {
     ("GET", f"{_SITE}/posts"),
     ("POST", f"{_SITE}/posts/{{post_id}}/unpublish"),
     ("POST", f"{_SITE}/posts/{{post_id}}/restore"),
+    ("GET", f"{_SITE}/writers"),
+    ("POST", f"{_SITE}/writers/stop"),
+    ("POST", f"{_SITE}/writers/resume"),
 }
 
 
@@ -625,7 +629,12 @@ async def test_写作接口只对作者开放__每一个注册的写作路由都
         answers = await _answers(client, operations)
 
     reviews = _review_operations(operations)
-    assert reviews
+    assert reviews >= {
+        ("GET", _REVIEWS),
+        ("GET", _PROFILE_REVIEWS),
+        ("POST", f"{_PROFILE_REVIEWS}/approve"),
+        ("POST", f"{_PROFILE_REVIEWS}/return"),
+    }
     # the site owner without the second factor is told so there too; to others nothing is there
     hidden = reviews if sub != AUTHOR else set()
     assert answers == {
@@ -668,10 +677,10 @@ async def test_别人打开后台是不存在__名单里的作者与错误来源
 async def test_审核接口只对站长开放__不查作者名单(
     postgres_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def unreachable(session: AsyncSession, user_id: str) -> bool:
+    async def unreachable(session: AsyncSession, user_id: str) -> WriterRecord:
         raise OperationalError("SELECT", {}, ConnectionError("database is gone"))
 
-    monkeypatch.setattr(admin, "is_listed", unreachable)
+    monkeypatch.setattr(admin, "find_writer", unreachable)
     monkeypatch.setattr(admin, "refuse_deleted", unreachable)
 
     async with admin_client(postgres_url, sub=WRITER) as client:
@@ -734,7 +743,7 @@ def _one_write_a_minute(app: FastAPI, now: datetime = _NOW) -> KeyedWindowCounte
 async def test_写请求的频率上限__连续写(postgres_url: str, db_session: AsyncSession) -> None:
     await add_writer(db_session, WRITER)
     await add_writer(db_session, WRITER_B)
-    app = build_app(postgres_url)
+    app = build_app(postgres_url, open_writing=True)
     now = _NOW
     app.state.clock = lambda: now
     post_id = str(uuid.uuid4())
@@ -785,7 +794,7 @@ async def test_写请求的频率上限__一次请求只计一次且读不计(
     postgres_url: str, db_session: AsyncSession
 ) -> None:
     await add_writer(db_session, WRITER)
-    app = build_app(postgres_url)
+    app = build_app(postgres_url, open_writing=True)
     _one_write_a_minute(app)
     post = {"id": str(uuid.uuid4()), "title": "标题"}
 
@@ -806,12 +815,13 @@ async def test_写请求的频率上限__一次请求只计一次且读不计(
         ("不在名单", 403, "not_author"),
         ("未过两步验证", 403, "mfa_required"),
         ("错误来源", 403, "origin_not_allowed"),
+        ("写作关闭", 403, "writing_paused"),
     ],
 )
 async def test_写请求的频率上限__被拒绝的请求不计(
     postgres_url: str, db_session: AsyncSession, reason: str, status: int, code: str
 ) -> None:
-    if reason != "不在名单":
+    if reason not in ("不在名单", "未过两步验证"):
         await add_writer(db_session, WRITER)
     if reason == "已注销":
         db_session.add(DeletedAccount(user_id=WRITER))
@@ -839,7 +849,7 @@ async def test_写请求的频率上限__每一个写路由都受限读路由都
     postgres_url: str, db_session: AsyncSession
 ) -> None:
     await add_writer(db_session, WRITER)
-    app = build_app(postgres_url)
+    app = build_app(postgres_url, open_writing=True)
     rate = _one_write_a_minute(app)
     assert rate.take(WRITER, _NOW) == 0
     operations = _admin_operations(app)

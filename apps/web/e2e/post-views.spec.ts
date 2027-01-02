@@ -79,18 +79,19 @@ test('停留后计一次阅读 / 只抓取页面：阅读量不变', async ({ re
   expect(await stored(request)).toBe(10)
 })
 
-test('文章页显示阅读量 / 计数读取失败：正文照常，没有数字，不发计数', async ({ page }) => {
-  seed(10)
-  await page.route('**/api/v1/posts/a/stats', (route) => route.fulfill({ status: 500 }))
-  const sent: string[] = []
-  page.on('request', (r) => r.method() === 'POST' && sent.push(r.url()))
-  await page.goto('/posts/a/')
-  await page.waitForTimeout(6000)
+test('文章页显示阅读量 / 显示阅读量：数字在初始 HTML 里，页面不再读它', async ({
+  page,
+  request,
+}) => {
+  seed(1234)
+  expect(await (await request.get('/posts/a/')).text()).toContain('阅读 1,234')
 
-  await expect(page.getByRole('heading', { level: 1, name: '示例' })).toBeVisible()
-  await expect(page.getByText('一段正文。')).toBeVisible()
-  await expect(page.getByRole('article').getByText(/阅读 \d/)).toHaveCount(0)
-  expect(sent).toEqual([])
+  const read: string[] = []
+  page.on('request', (r) => r.url().endsWith('/stats') && read.push(r.url()))
+  await page.goto('/posts/a/', { waitUntil: 'networkidle' })
+
+  await expect(page.getByRole('article').getByText('阅读 1,234', { exact: true })).toBeVisible()
+  expect(read).toEqual([])
 })
 
 for (const scheme of ['light', 'dark'] as const) {

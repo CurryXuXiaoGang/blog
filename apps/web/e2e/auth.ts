@@ -4,9 +4,11 @@
  */
 import type { BrowserContext } from '@playwright/test'
 
-const FAKE_AUTH = 'http://127.0.0.1:5175'
+// The variable is for this file's own test (src/e2e-auth.test.ts), which runs its own server.
+const FAKE_AUTH = process.env['E2E_FAKE_AUTH_URL'] ?? 'http://127.0.0.1:5175'
 
-export type Kind = 'author' | 'no-mfa' | 'stranger' | 'writer' | 'reader' | 'other-reader'
+export type Kind =
+  'author' | 'no-mfa' | 'stranger' | 'writer' | 'reader' | 'other-reader' | 'newcomer'
 
 /** The token parameters of each kind; the author is AUTHOR_ACCOUNT_ID in scripts/e2e.sh. */
 const TOKEN_QUERY: Record<Kind, string> = {
@@ -17,12 +19,37 @@ const TOKEN_QUERY: Record<Kind, string> = {
   'other-reader': 'sub=e2e-other-reader&mfa=0',
   // invited only while a spec lists it (seed.ts addWriter)
   writer: 'sub=e2e-writer',
+  // signed in, without two-step verification, and not writing yet
+  newcomer: 'sub=e2e-newcomer&mfa=0',
 }
 
-async function call(path: string, init?: RequestInit): Promise<unknown> {
+async function send(path: string, init?: RequestInit): Promise<unknown> {
   const response = await fetch(`${FAKE_AUTH}${path}`, init)
   if (!response.ok) throw new Error(`假登录服务 ${path} 返回 ${response.status}`)
   return response.json()
+}
+
+/** What fetch reports as the cause when the other end drops the connection. */
+const DROPPED = new Set<unknown>(['UND_ERR_SOCKET', 'ECONNRESET'])
+
+/**
+ * Sends once more when the connection is dropped. One e2e run failed with `other side closed`
+ * here, and the cause was not found. The guess is that an idle connection the peer had closed was
+ * used again, but replaying it inside Playwright's beforeAll/beforeEach, with the same Node
+ * version and the same waits, did not reproduce it.
+ *
+ * The first request may have arrived before the drop, so everything sent through here must be
+ * harmless to send twice: the fake service's reads, a freshly signed token, settings given as
+ * values, and a reset.
+ */
+async function call(path: string, init?: RequestInit): Promise<unknown> {
+  try {
+    return await send(path, init)
+  } catch (error) {
+    const cause = (error as Error).cause as { code?: unknown } | undefined
+    if (!DROPPED.has(cause?.code)) throw error
+    return send(path, init)
+  }
 }
 
 /** Sets what the fake login service says of the account; what is left out stays as it was. */
@@ -62,7 +89,8 @@ export async function signIn(
   ])
   if (access === 'none') return
   const expired = access === 'expired' ? '&expired=1' : ''
-  const query = opts.account ? `sub=${opts.account}` : TOKEN_QUERY[kind]
+  const other = kind === 'newcomer' ? `sub=${opts.account}&mfa=0` : `sub=${opts.account}`
+  const query = opts.account ? other : TOKEN_QUERY[kind]
   const { token } = (await call(`/e2e/token?${query}${expired}`)) as { token: string }
   await context.addCookies([
     { ...common, name: 'cx_access', value: token, path: '/', sameSite: 'Lax' },

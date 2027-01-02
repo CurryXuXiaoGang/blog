@@ -1,10 +1,10 @@
 'use client'
 
 import { useEffect, useLayoutEffect, useRef, useState, type SyntheticEvent } from 'react'
+import { PostTag } from '@/features/post-listing'
 import { ArticleView, renderMarkdown } from '@/features/post-reading'
 import { writeStyles } from '@/features/post-authoring'
-import { createAdminApi } from '@/lib/admin-api'
-import type { ReviewDetail } from '@/lib/api-client'
+import { createAdminApi, type SubmittedPost } from '@/lib/admin-api'
 import own from './blog-admin.module.css'
 import { useAdminText } from './useAdminText'
 
@@ -13,7 +13,7 @@ type Rendered = Awaited<ReturnType<typeof renderMarkdown>>
 const UPLOADED = /^\/media\/([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})-/
 
 type Props = {
-  detail: ReviewDetail
+  detail: SubmittedPost
   authUrl: string
   /** Told once the post stands on the page: nothing is approved unseen. */
   onShown(): void
@@ -87,6 +87,7 @@ export default function ReviewedPost({ detail, authUrl, onShown }: Props) {
         updatedAt={null}
         readingMinutes={detail.readingMinutes}
         tags={detail.tags}
+        Tag={PostTag}
         content={rendered.content}
         toc={rendered.toc}
       />

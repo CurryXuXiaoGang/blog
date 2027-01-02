@@ -447,9 +447,16 @@ async def test_写作接口只对作者开放__注销后每个写作与我的数
     owners = {
         path
         for _, path in calls
-        if f"{path}/".startswith(("/api/v1/admin/reviews/", "/api/v1/admin/site/"))
+        if f"{path}/".startswith(
+            (
+                "/api/v1/admin/reviews/",
+                "/api/v1/admin/profile-reviews/",
+                "/api/v1/admin/site/",
+            )
+        )
     }
     assert "/api/v1/admin/site" in owners and "/api/v1/admin/reviews" in owners
+    assert "/api/v1/admin/profile-reviews/approve" in owners
 
     for method, path in calls:
         response = await signed_in[WRITER].request(method, path)
@@ -470,8 +477,10 @@ async def test_账号注销后处理作者内容__按账号计次的计数器都
     assert set(kept) == {
         "export_counts",
         "export_rate",
+        "profile_rate",
         "reaction_minute_rate",
         "reaction_daily_rate",
+        "start_rate",
         "submit_rate",
         "write_rate",
     }

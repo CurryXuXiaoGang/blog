@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import re
 import unicodedata
 import uuid
@@ -7,6 +8,7 @@ from datetime import UTC
 from typing import cast
 
 from sqlalchemy import Row
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content import repositories
@@ -32,6 +34,8 @@ from app.content.tags import tag_key
 from app.core.errors import NotFoundError
 from app.core.writers import KEPT_OWNER
 
+logger = logging.getLogger(__name__)
+
 _HAN = re.compile(r"[\u4e00-\u9fff]")
 _WORD = re.compile(r"[A-Za-z0-9]+")
 # the "](address)" of a link or image; the address may hold one level of parentheses
@@ -46,7 +50,7 @@ _TAG = re.compile(
     r"|<[A-Za-z][A-Za-z0-9+.-]+:[^\s<>]*>"
 )
 SLUG = re.compile(r"[a-z0-9-]{1,100}")
-# what stands for the writer of a post kept by someone who left (the feed is Chinese)
+# what stands for the writer of a post kept by someone who left (the feed words it in both)
 FORMER_AUTHOR = "已注销的作者"
 # and for a writer without a profile, where a name has to be given
 NO_PEN_NAME = "未署名"
@@ -220,13 +224,39 @@ async def published_id(session: AsyncSession, slug: str) -> uuid.UUID:
     return (await _published(session, slug))[0].id
 
 
+async def _counts(
+    session: AsyncSession, post_id: uuid.UUID, *, with_views: bool, with_likes: bool
+) -> tuple[int | None, int | None]:
+    """The post's views and likes; None for one switched off, and for both if the read fails."""
+    if not (with_views or with_likes):
+        return None, None
+    try:
+        # a savepoint: a failed statement would otherwise abort the reads that follow
+        async with session.begin_nested():
+            row = await repositories.find_counts(
+                session, post_id, with_views=with_views, with_likes=with_likes
+            )
+    except SQLAlchemyError as error:
+        # the class only: the message holds the statement
+        logger.warning("post counts could not be read error=%s", type(error).__name__)
+        return None, None
+    return row.views, row.likes
+
+
 async def get_post(
-    session: AsyncSession, slug: str, *, public_site_url: str, with_authors: bool
+    session: AsyncSession,
+    slug: str,
+    *,
+    public_site_url: str,
+    with_authors: bool,
+    with_views: bool,
+    with_likes: bool,
 ) -> PostDetail | str:
     """The published post at `slug`, or its current slug when `slug` is a former one."""
     post, current_slug, profile = await _published(session, slug)
     if current_slug != slug:
         return current_slug
+    views, likes = await _counts(session, post.id, with_views=with_views, with_likes=with_likes)
     previous = await repositories.find_neighbour(session, post, newer=False)
     following = await repositories.find_neighbour(session, post, newer=True)
     author = _byline(post, profile, with_authors=with_authors)
@@ -237,6 +267,8 @@ async def get_post(
         previous=_link(previous),
         next=_link(following),
         tags=post.tags,
+        views=views,
+        likes=likes,
         guest=guest,
         unsigned=author is None and (with_authors or guest),
     )

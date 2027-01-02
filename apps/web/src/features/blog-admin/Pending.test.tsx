@@ -8,7 +8,8 @@ import Pending from './Pending'
 
 const reviews = vi.fn()
 const site = vi.fn()
-vi.mock('@/lib/admin-api', () => ({ createAdminApi: () => ({ reviews, site }) }))
+const profileReviews = vi.fn()
+vi.mock('@/lib/admin-api', () => ({ createAdminApi: () => ({ reviews, site, profileReviews }) }))
 
 const AUTH = 'https://curryxu.com'
 
@@ -35,6 +36,7 @@ const rows = () => within(screen.getByRole('list')).getAllByRole('listitem')
 
 beforeEach(() => {
   reviews.mockReset().mockResolvedValue(found([]))
+  profileReviews.mockReset().mockResolvedValue(found([]))
   site.mockReset().mockResolvedValue({ ok: true, data: { pendingPosts: 0 } })
   window.history.replaceState(null, '', '/write/admin')
 })
@@ -62,7 +64,7 @@ describe('待审核', () => {
     expect(link).toHaveAccessibleDescription('示例 1')
   })
 
-  it('待审核 / 两栏是链接，当前一栏有程序可读的标记，总数能被读屏读到', async () => {
+  it('待审核 / 三栏是链接，当前一栏有程序可读的标记，总数能被读屏读到', async () => {
     site.mockResolvedValue({ ok: true, data: { pendingPosts: 3 } })
     await show()
 
@@ -74,9 +76,10 @@ describe('待审核', () => {
     const posts = nav.getByRole('link', { name: '全部文章' })
     expect(posts).toHaveAttribute('href', '/write/admin/posts')
     expect(posts).not.toHaveAttribute('aria-current')
-    // 第二段的栏目现在不露出来
-    expect(nav.getAllByRole('link')).toHaveLength(2)
-    expect(screen.queryByText('作者')).toBeNull()
+    const authors = nav.getByRole('link', { name: '作者' })
+    expect(authors).toHaveAttribute('href', '/write/admin/authors')
+    expect(authors).not.toHaveAttribute('aria-current')
+    expect(nav.getAllByRole('link')).toHaveLength(3)
   })
 
   it('空与失败 / 没有待审核', async () => {
@@ -104,15 +107,22 @@ describe('待审核', () => {
     expect(screen.queryByText(/\d/)).toBeNull()
   })
 
+  /** As many as are asked for, out of `total` that wait. */
+  const serve = (total: number) =>
+    reviews.mockImplementation(async (page: number, pageSize: number) => {
+      const all = Array.from({ length: total }, (_, n) => item(0, { title: `第 ${n + 1} 项` }))
+      all.forEach((post, n) => (post.submissionId = `post-${n}`))
+      const items = all.slice((page - 1) * pageSize, page * pageSize)
+      return { ok: true, data: { items, total, page, pageSize } }
+    })
+
   it('待审核 / 超过一页时分页，地址里的页码照读', async () => {
     window.history.replaceState(null, '', '/write/admin?page=2')
-    reviews.mockResolvedValue({
-      ok: true,
-      data: { items: [item(1)], total: 21, page: 2, pageSize: 10 },
-    })
+    serve(21)
     await show()
 
-    expect(reviews).toHaveBeenCalledWith(2)
+    expect(rows()).toHaveLength(10)
+    expect(rows()[0]).toHaveTextContent('第 11 项')
     expect(screen.getByRole('link', { name: '上一页' })).toHaveAttribute(
       'href',
       '/write/admin?page=1',
@@ -125,22 +135,18 @@ describe('待审核', () => {
 
   it('待审核 / 最后一页的最后一项处理掉以后，回来时停在新的最后一页', async () => {
     window.history.replaceState(null, '', '/write/admin?page=2')
-    const page = (items: PendingReview[], total: number, number: number) => ({
-      ok: true,
-      data: { items, total, page: number, pageSize: 10 },
-    })
-    reviews.mockResolvedValueOnce(page([item(1)], 11, 2))
+    serve(11)
     await show()
-    expect(rows()[0]).toHaveTextContent('示例 1')
+    expect(rows()[0]).toHaveTextContent('第 11 项')
 
     // The last one was decided on; the browser's back button brings this page back.
-    reviews.mockResolvedValueOnce(page([], 10, 2)).mockResolvedValueOnce(page([item(2)], 10, 1))
+    serve(10)
     await act(async () => {
       window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
     })
 
-    expect(reviews).toHaveBeenLastCalledWith(1)
-    expect(rows()[0]).toHaveTextContent('示例 2')
+    expect(rows()).toHaveLength(10)
+    expect(rows()[0]).toHaveTextContent('第 1 项')
     expect(screen.queryByText('没有待审核的内容')).toBeNull()
   })
 

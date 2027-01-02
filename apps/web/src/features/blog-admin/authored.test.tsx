@@ -12,6 +12,7 @@ import Review from './Review'
 const api = {
   site: vi.fn(),
   reviews: vi.fn(),
+  profileReviews: vi.fn(),
   review: vi.fn(),
   approve: vi.fn(),
   sitePosts: vi.fn(),
@@ -23,6 +24,8 @@ vi.mock('@/lib/admin-api', () => ({ createAdminApi: () => api }))
 /** U+202E turns what follows it around. */
 const TITLE = '甲\u202e题目'
 const NAME = '乙\u202e笔名'
+const BIO = '丙\u202e简介'
+const OLD_BIO = '丁\u202e旧简介'
 const ID = '00000000-0000-4000-8000-000000000001'
 const AUTH = 'https://curryxu.com'
 const ok = <T,>(data: T) => ({ ok: true, data })
@@ -69,6 +72,7 @@ const click = (element: HTMLElement) => act(async () => fireEvent.click(element)
 beforeEach(() => {
   cleanup()
   Object.values(api).forEach((call) => call.mockReset())
+  api.profileReviews.mockResolvedValue(paged([]))
   api.site.mockResolvedValue(ok({ pendingPosts: 1 }))
   api.reviews.mockResolvedValue(paged([waiting]))
   api.sitePosts.mockResolvedValue(paged([post]))
@@ -84,6 +88,17 @@ beforeEach(() => {
       images: [],
       publicUrl: null,
       changed: [],
+      profile: {
+        handle: 'sample-writer',
+        name: NAME,
+        bio: BIO,
+        current: { name: NAME, bio: OLD_BIO },
+        seen: 'seen',
+        changed: true,
+        first: false,
+        mixedScripts: false,
+        uncommonLetters: false,
+      },
     }),
   )
   api.approve.mockResolvedValue(ok({ publicUrl: post.publicUrl }))
@@ -113,6 +128,8 @@ describe.each(['zh', 'en'] as const)('作者写的字自成一段（%s）', (lan
   it('审核页与通过的确认框', async () => {
     await show(main(<Review authUrl={AUTH} />), lang)
     setApart(NAME)
+    setApart(BIO)
+    setApart(OLD_BIO)
     await press(t('approve'))
     const dialog = screen.getByRole('dialog')
     setApart(TITLE, dialog)

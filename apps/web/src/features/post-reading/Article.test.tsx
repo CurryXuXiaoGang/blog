@@ -1,10 +1,13 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { PostList, PostTag } from '@/features/post-listing'
 import { getAuthor, type PostDetail } from '@/lib/api-client'
 import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
+import { followSections } from './followSections'
 import { Article, ArticleView, renderMarkdown } from './index'
 
 vi.mock('@/lib/api-client', () => ({ getAuthor: vi.fn() }))
+vi.mock('./followSections', () => ({ followSections: vi.fn() }))
 vi.mock('next/navigation', () => ({ usePathname: vi.fn(() => '/posts/b/') }))
 
 function post(overrides: Partial<PostDetail> = {}): PostDetail {
@@ -21,6 +24,8 @@ function post(overrides: Partial<PostDetail> = {}): PostDetail {
     language: 'zh',
     bodyMarkdown: '正文',
     tags: [],
+    views: null,
+    likes: null,
     previous: null,
     next: null,
     ...overrides,
@@ -28,13 +33,13 @@ function post(overrides: Partial<PostDetail> = {}): PostDetail {
 }
 
 const renderArticle = async (overrides: Partial<PostDetail> = {}) =>
-  render(await Article({ post: post(overrides) }))
+  render(await Article({ Tag: PostTag, post: post(overrides) }))
 
 const headings = (n: number) =>
   Array.from({ length: n }, (_, i) => `## 第 ${i + 1} 节\n\n内容`).join('\n\n')
 
-describe('文章页内容', () => {
-  it('文章页内容 / 发布后修改过：发布与更新日期、阅读时长、唯一的一级标题', async () => {
+describe('文章页标题区', () => {
+  it('文章页标题区 / 发布后修改过：发布与更新日期、阅读时长、唯一的一级标题', async () => {
     const { container } = await renderArticle({
       updatedAt: '2026-12-28T04:00:00Z',
       bodyMarkdown: '# 甲\n\n正文',
@@ -48,7 +53,7 @@ describe('文章页内容', () => {
     expect(header.textContent).toContain('约 3 分钟读完')
   })
 
-  it('文章页内容 / 当天内没有另一天的更新：上海时区同一天不显示「更新」', async () => {
+  it('文章页标题区 / 当天内没有另一天的更新：上海时区同一天不显示「更新」', async () => {
     // 2026-12-19T17:00Z is already the 20th in Shanghai, the same day as the update.
     const { container } = await renderArticle({
       publishedAt: '2026-12-19T17:00:00Z',
@@ -60,10 +65,63 @@ describe('文章页内容', () => {
     expect(header.textContent).not.toContain('更新')
   })
 
-  it('文章页内容 / 发布后修改过：UTC 同一天但上海已是次日时显示「更新」', async () => {
+  it('文章页标题区 / 发布后修改过：UTC 同一天但上海已是次日时显示「更新」', async () => {
     const { container } = await renderArticle({ updatedAt: '2026-12-20T17:00:00Z' })
 
     expect(container.querySelector('header')!.textContent).toContain('更新 2026-12-21')
+  })
+
+  it('文章页标题区 / 次序与标签的位置：同在一行，「发布」只给读屏，时长带时钟图标', async () => {
+    vi.mocked(getAuthor).mockResolvedValueOnce({
+      data: { bio: '', postCount: 1, views: 1 },
+    } as never)
+    const { container } = render(
+      await Article({
+        Tag: PostTag,
+        post: post({
+          author: { name: '林一', handle: 'linyi', departed: false },
+          updatedAt: '2026-12-28T04:00:00Z',
+          tags: ['软件'],
+        }),
+        stats: <span>1,204</span>,
+      }),
+    )
+
+    const line = container.querySelector('header > h1 + div')!
+    expect(textsOf(line)).toEqual([
+      '林一',
+      '发布 2026-12-20',
+      '更新 2026-12-28',
+      '1,204',
+      '约 3 分钟读完',
+      '软件',
+    ])
+    expect(line.textContent).not.toContain('·')
+    expect(line.querySelector('[class*="srOnly"]')!.textContent!.trim()).toBe('发布')
+    expect(line.children[4]!.querySelector('svg')!.getAttribute('aria-hidden')).toBe('true')
+    expect(line.lastElementChild!.tagName).toBe('UL')
+  })
+
+  it.each([
+    ['什么都没有时标题下没有空行', [], 1],
+    ['只有标签时只有标签', ['软件'], 2],
+  ])('文章页标题区 / 次序与标签的位置：%s', (_, tags, parts) => {
+    const { container } = render(
+      <ArticleView
+        Tag={PostTag}
+        title="示例"
+        publishedAt={null}
+        updatedAt={null}
+        readingMinutes={null}
+        tags={tags}
+        content={null}
+        toc={[]}
+      />,
+    )
+
+    const header = container.querySelector('header')!
+    expect(header.children).toHaveLength(parts)
+    expect(header.textContent).toBe(['示例', ...tags].join(''))
   })
 })
 
@@ -74,7 +132,8 @@ describe('文章页的标签', () => {
     const { container } = await renderArticle({ tags: NAMES })
 
     const list = within(container.querySelector('header')!).getByRole('list')
-    expect(list.previousElementSibling!.textContent).toContain('发布 2026-12-20')
+    expect(list.parentElement!.textContent).toContain('发布 2026-12-20')
+    expect(list.parentElement!.lastElementChild).toBe(list)
     const links = within(list).getAllByRole('link')
     expect(links.map((a) => a.textContent)).toEqual(NAMES)
     for (const [i, a] of links.entries()) {
@@ -88,6 +147,17 @@ describe('文章页的标签', () => {
     }
   })
 
+  it('文章页的标签 / 点标签：和首页列表里的标签是同一个样子', async () => {
+    const { container } = await renderArticle({ tags: NAMES })
+    const item = { ...post({ tags: NAMES }), coverImageUrl: null }
+    const list = render(<PostList posts={[item]} />)
+
+    const tagsIn = (root: Element) =>
+      [...root.querySelectorAll('a[href^="/tags?"]')].map((tag) => tag.outerHTML)
+    expect(tagsIn(container)).toHaveLength(2)
+    expect(tagsIn(container)).toEqual(tagsIn(list.container))
+  })
+
   it('文章页的标签 / 没有标签：标题区没有列表', async () => {
     const { container } = await renderArticle()
 
@@ -97,12 +167,19 @@ describe('文章页的标签', () => {
   it('文章页的标签 / 旧接口的回应没有 tags：照常显示，没有列表', async () => {
     const old: Partial<PostDetail> = post()
     delete old.tags
-    const { container } = render(await Article({ post: old as PostDetail }))
+    const { container } = render(await Article({ Tag: PostTag, post: old as PostDetail }))
 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('乙')
     expect(container.querySelector('header ul')).toBeNull()
   })
 })
+
+/** What each part of the line under the title says. */
+const textsOf = (line: Element) => [...line.children].map((part) => part.textContent)
+
+/** The words in the title row; the stylesheet shows one of the last two. */
+const tocTitle = (toc: Element) =>
+  [...toc.querySelectorAll('summary > span')].map((part) => part.textContent)
 
 describe('文章目录', () => {
   it('文章目录 / 宽屏与手机：二三级标题不少于 3 个时有两份目录，各项链接到标题', async () => {
@@ -110,9 +187,9 @@ describe('文章目录', () => {
       bodyMarkdown: '## 一\n\n### 二\n\n## 三',
     })
 
-    const details = container.querySelector('details')!
+    const details = container.querySelector<HTMLDetailsElement>('details[data-toc="inline"]')!
     expect(details.open).toBe(false)
-    expect(details.querySelector('summary')!.textContent).toBe('目录')
+    expect(details.querySelector('summary > span')!.textContent).toBe('目录')
     const nav = screen.getByRole('navigation', { name: '目录' })
     for (const toc of [details, nav]) {
       const links = within(toc as HTMLElement).getAllByRole('link', { hidden: true })
@@ -124,12 +201,75 @@ describe('文章目录', () => {
     }
   })
 
+  it('文章目录 / 收起：两份都能收起，右栏那份默认展开，标题行有「收起」「展开」', async () => {
+    const { container } = await renderArticle({ bodyMarkdown: headings(3) })
+
+    const nav = screen.getByRole('navigation', { name: '目录' })
+    expect(nav.hasAttribute('data-toc-scroll')).toBe(true)
+    const aside = nav.querySelector<HTMLDetailsElement>('details[data-toc="aside"]')!
+    expect(aside.open).toBe(true)
+    expect(container.querySelectorAll('[data-toc]')).toHaveLength(2)
+    for (const toc of container.querySelectorAll('[data-toc]')) {
+      expect(tocTitle(toc)).toEqual(['目录', '收起', '展开'])
+    }
+  })
+
+  it('文章目录 / 英文界面的目录：标题行是 Contents、Hide、Show', async () => {
+    const { container } = await renderEnglish({ bodyMarkdown: headings(3) })
+
+    expect(container.querySelectorAll('[data-toc]')).toHaveLength(2)
+    for (const toc of container.querySelectorAll('[data-toc]')) {
+      expect(tocTitle(toc)).toEqual(['Contents', 'Hide', 'Show'])
+    }
+  })
+
   it('文章目录 / 标题不足：只有 2 个时没有目录', async () => {
     const { container } = await renderArticle({ bodyMarkdown: headings(2) })
 
     expect(container.querySelector('details')).toBeNull()
     expect(screen.queryByRole('navigation', { name: '目录' })).toBeNull()
     expect(screen.queryByText('目录')).toBeNull()
+  })
+})
+
+describe('文章目录 / 看到哪一节就标哪一节', () => {
+  /** Long enough for the download to have arrived. */
+  const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+  beforeEach(() => vi.mocked(followSections).mockReset())
+
+  it('有目录的文章页才跟着读，离开时停下', async () => {
+    const stop = vi.fn()
+    vi.mocked(followSections).mockReturnValue(stop)
+    const { unmount } = await renderArticle({ bodyMarkdown: headings(3) })
+    await waitFor(() => expect(followSections).toHaveBeenCalledTimes(1))
+    expect(stop).not.toHaveBeenCalled()
+
+    unmount()
+    await waitFor(() => expect(stop).toHaveBeenCalledTimes(1))
+  })
+
+  it('标题不足 3 个时不跟', async () => {
+    await renderArticle({ bodyMarkdown: headings(2) })
+    await settle()
+    expect(followSections).not.toHaveBeenCalled()
+  })
+
+  it('预览不跟', async () => {
+    const { content, toc } = await renderMarkdown(headings(3))
+    const { container } = render(
+      <ArticleView
+        Tag={PostTag}
+        title="示例"
+        publishedAt={null}
+        updatedAt={null}
+        readingMinutes={null}
+        tags={[]}
+        {...{ content, toc }}
+      />,
+    )
+    await settle()
+    expect(container.querySelectorAll('[data-toc]')).toHaveLength(2)
+    expect(followSections).not.toHaveBeenCalled()
   })
 })
 
@@ -162,7 +302,7 @@ const langOf = (el: Element) => el.closest('[lang]')?.getAttribute('lang')
 const renderEnglish = async (overrides: Partial<PostDetail> = {}) =>
   render(
     <LanguageProvider initialLang="en">
-      {await Article({ post: post(overrides) })}
+      {await Article({ Tag: PostTag, post: post(overrides) })}
     </LanguageProvider>,
   )
 
@@ -173,13 +313,16 @@ describe('英文界面的文章页', () => {
       bodyMarkdown: headings(3),
     })
 
-    const header = container.querySelector('header')!
-    expect(header.querySelector('p')!.textContent).toBe(
-      'Published 2026-12-20 · Updated 2026-12-28 · 3 min read',
+    expect(textsOf(container.querySelector('header > div')!)).toEqual([
+      'Published 2026-12-20',
+      'Updated 2026-12-28',
+      '3 min read',
+    ])
+    expect(container.querySelector('[data-toc="inline"] summary > span')!.textContent).toBe(
+      'Contents',
     )
-    expect(container.querySelector('summary')!.textContent).toBe('Contents')
     const toc = screen.getByRole('navigation', { name: 'Contents' })
-    expect(toc.querySelector('p')!.textContent).toBe('Contents')
+    expect(toc.querySelector('summary > span')!.textContent).toBe('Contents')
     const nav = screen.getByRole('navigation', { name: 'Previous and next posts' })
     expect(nav.textContent).toBe('Previous postNo earlier postsNext postNo newer posts')
   })
@@ -203,10 +346,10 @@ describe('英文界面的文章页', () => {
 
     const nav = screen.getByRole('navigation', { name: 'Previous and next posts' })
     const interfaceText = [
-      container.querySelector('header p')!,
-      container.querySelector('summary')!,
+      container.querySelector('header > div')!,
+      container.querySelector('[data-toc="inline"] summary')!,
       screen.getByRole('navigation', { name: 'Contents' }),
-      screen.getByRole('navigation', { name: 'Contents' }).querySelector('p')!,
+      screen.getByRole('navigation', { name: 'Contents' }).querySelector('summary')!,
       nav,
       within(nav).getByText('Previous post'),
       within(nav).getByText('Next post'),
@@ -221,6 +364,7 @@ describe('英文界面的文章页', () => {
     const { container } = render(
       <LanguageProvider initialLang="en">
         <ArticleView
+          Tag={PostTag}
           title="乙"
           publishedAt="2026-12-20T04:00:00Z"
           updatedAt={null}
@@ -232,11 +376,14 @@ describe('英文界面的文章页', () => {
       </LanguageProvider>,
     )
 
-    expect(container.querySelector('header p')!.textContent).toBe(
-      'Published 2026-12-20 · 3 min read',
-    )
+    expect(textsOf(container.querySelector('header > div')!)).toEqual([
+      'Published 2026-12-20',
+      '3 min read',
+    ])
     expect(screen.getByRole('navigation', { name: 'Contents' })).toBeTruthy()
-    expect(container.querySelector('summary')!.textContent).toBe('Contents')
+    expect(container.querySelector('[data-toc="inline"] summary > span')!.textContent).toBe(
+      'Contents',
+    )
     expect(screen.getByRole('button', { name: 'Copy' }).lang).toBe('en')
     expect(screen.getByRole('group', { name: 'Code, bash' })).toBeTruthy()
     expect(screen.getByRole('checkbox', { name: 'Completed' })).toBeTruthy()
@@ -257,7 +404,10 @@ describe('按文章语言标注的文章页', () => {
   it('内容保持原文并标明语言 / 中文界面看英文文章', async () => {
     const { container } = render(
       <LanguageProvider initialLang="zh">
-        {await Article({ post: post({ language: 'en', tags: ['示例'], bodyMarkdown: BODY }) })}
+        {await Article({
+          Tag: PostTag,
+          post: post({ language: 'en', tags: ['示例'], bodyMarkdown: BODY }),
+        })}
       </LanguageProvider>,
     )
 
@@ -321,6 +471,13 @@ describe('按文章语言标注的文章页', () => {
   })
 })
 
+/** Both copies of the card, beside the article and after the body; the stylesheet shows one. */
+function cards(name = '关于作者') {
+  const found = screen.getAllByRole('region', { name })
+  expect(found).toHaveLength(2)
+  return found
+}
+
 describe('文章页署名', () => {
   const author = { name: '林一', handle: 'linyi', departed: false }
 
@@ -328,30 +485,34 @@ describe('文章页署名', () => {
     vi.mocked(getAuthor).mockResolvedValue({ data: { ...author, bio, postCount: 1 } } as never)
   }
 
-  const about = () => screen.getByRole('region', { name: '关于作者' })
-
   beforeEach(() => vi.mocked(getAuthor).mockReset())
   afterEach(() => vi.restoreAllMocks())
 
   it('文章页署名 / 署名与关于作者：标题下与正文后各有链接，简介在相关文章之前', async () => {
     givenProfile('写一点方法和工具')
     const { container } = render(
-      await Article({ post: post({ author }), related: <p>相关在这里</p> }),
+      await Article({ Tag: PostTag, post: post({ author }), related: <p>相关在这里</p> }),
     )
 
     const header = container.querySelector('header')!
-    expect(header.querySelector('p')!.textContent).toBe('林一 · 发布 2026-12-20 · 约 3 分钟读完')
+    expect(textsOf(header.querySelector('h1 + div')!)).toEqual([
+      '林一',
+      '发布 2026-12-20',
+      '约 3 分钟读完',
+    ])
     const byline = within(header).getByRole('link', { name: '林一' })
     expect(byline.getAttribute('href')).toBe('/authors/linyi/')
     expect(byline.hasAttribute('lang')).toBe(false)
-    expect(within(about()).getByRole('link', { name: '林一' }).getAttribute('href')).toBe(
-      '/authors/linyi/',
-    )
-    expect(about().textContent).toBe('关于作者林一写一点方法和工具')
-
+    for (const card of cards()) {
+      expect(within(card).getByRole('link', { name: '林一' }).getAttribute('href')).toBe(
+        '/authors/linyi/',
+      )
+      expect(card.textContent).toBe('关于作者林林一写一点方法和工具1 文章')
+    }
+    const end = cards()[1]!
     const { DOCUMENT_POSITION_FOLLOWING: FOLLOWING } = Node
-    expect(screen.getByText('正文').compareDocumentPosition(about()) & FOLLOWING).toBeTruthy()
-    expect(about().compareDocumentPosition(screen.getByText('相关在这里')) & FOLLOWING).toBeTruthy()
+    expect(screen.getByText('正文').compareDocumentPosition(end) & FOLLOWING).toBeTruthy()
+    expect(end.compareDocumentPosition(screen.getByText('相关在这里')) & FOLLOWING).toBeTruthy()
 
     expect(getAuthor).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ path: { handle: 'linyi' }, cache: 'no-store' }),
@@ -362,8 +523,11 @@ describe('文章页署名', () => {
     givenProfile('')
     await renderArticle({ author })
 
-    expect(about().textContent).toBe('关于作者林一')
-    expect(about().querySelectorAll('p')).toHaveLength(1)
+    for (const card of cards()) {
+      expect(card.textContent).toBe('关于作者林林一1 文章')
+      // No empty line where the bio would be.
+      expect([...card.querySelectorAll('p')].filter((p) => !p.textContent)).toEqual([])
+    }
   })
 
   it.each([
@@ -372,7 +536,10 @@ describe('文章页署名', () => {
   ])('文章页署名 / 简介为空或没有资料：%s时与原来一样', async (_, none) => {
     const { container } = await renderArticle({ author: none as null })
 
-    expect(container.querySelector('header p')!.textContent).toBe('发布 2026-12-20 · 约 3 分钟读完')
+    expect(textsOf(container.querySelector('header > div')!)).toEqual([
+      '发布 2026-12-20',
+      '约 3 分钟读完',
+    ])
     expect(screen.queryByRole('region', { name: '关于作者' })).toBeNull()
     expect(container.querySelector('a[href^="/authors/"]')).toBeNull()
     expect(getAuthor).not.toHaveBeenCalled()
@@ -391,7 +558,7 @@ describe('文章页署名', () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout')
     await renderArticle({ author })
 
-    expect(about().textContent).toBe('关于作者林一')
+    for (const card of cards()) expect(card.textContent).toBe('关于作者林林一')
     // Extra to the article, so it waits no longer than for the related posts.
     const second = timeout.mock.calls.findIndex(([ms]) => ms === 1000)
     expect(vi.mocked(getAuthor).mock.calls[0]![0].signal).toBe(timeout.mock.results[second]!.value)
@@ -411,14 +578,16 @@ describe('文章页署名', () => {
     givenProfile('写一点方法和工具')
     await renderEnglish({ author })
 
-    const block = screen.getByRole('region', { name: 'About the author' })
-    expect(block.textContent).toBe('About the author林一写一点方法和工具')
+    for (const card of cards('About the author')) {
+      expect(card.textContent).toBe('About the author林林一写一点方法和工具1 Post')
+    }
   })
 
   it('文章页署名 / 预览：没有署名与作者链接', async () => {
     const { content, toc } = await renderMarkdown('正文')
     const { container } = render(
       <ArticleView
+        Tag={PostTag}
         title="乙"
         publishedAt="2026-12-20T04:00:00Z"
         updatedAt={null}
@@ -430,6 +599,136 @@ describe('文章页署名', () => {
 
     expect(container.querySelector('a')).toBeNull()
     expect(screen.queryByText('关于作者')).toBeNull()
+  })
+})
+
+describe('作者卡片', () => {
+  const given = (profile: {
+    name: string
+    bio?: string
+    postCount: number
+    views: number | null
+  }) => {
+    const author = { name: profile.name, handle: 'someone', departed: false }
+    vi.mocked(getAuthor).mockResolvedValue({ data: { ...author, bio: '', ...profile } } as never)
+    return author
+  }
+  const initials = () => cards().map((c) => c.querySelector('[aria-hidden="true"]')?.textContent)
+
+  beforeEach(() => vi.mocked(getAuthor).mockReset())
+  afterEach(() => vi.restoreAllMocks())
+
+  it('作者卡片 / 电脑与手机：两份内容相同，两份都在正文之后，第二份在相关文章之前', async () => {
+    const author = given({ name: 'curry', bio: '写技术', postCount: 18, views: 12345 })
+    render(await Article({ Tag: PostTag, post: post({ author }), related: <p>相关在这里</p> }))
+
+    const [side, end] = cards() as [HTMLElement, HTMLElement]
+    for (const card of [side, end]) {
+      const initial = within(card).getByText('C')
+      expect(initial.getAttribute('aria-hidden')).toBe('true')
+      expect(within(card).getByRole('link').textContent).toBe('curry')
+      expect(within(card).getByText('写技术')).toBeTruthy()
+      expect(within(card).getByText('18').parentElement!.textContent).toBe('18 文章')
+      expect(within(card).getByText('12k').parentElement!.textContent).toBe('12k 阅读')
+      expect(within(card).queryByRole('button')).toBeNull()
+    }
+    expect(side.textContent).toBe(end.textContent)
+    expect(side.getAttribute('aria-labelledby')).not.toBe(end.getAttribute('aria-labelledby'))
+
+    const { DOCUMENT_POSITION_FOLLOWING: FOLLOWING } = Node
+    const body = screen.getByText('正文')
+    // Tab meets the title and the body before the column beside them.
+    expect(body.compareDocumentPosition(side) & FOLLOWING).toBeTruthy()
+    expect(side.compareDocumentPosition(end) & FOLLOWING).toBeTruthy()
+    expect(end.compareDocumentPosition(screen.getByText('相关在这里')) & FOLLOWING).toBeTruthy()
+  })
+
+  it('作者卡片 / 电脑与手机：右栏里卡片在目录之前', async () => {
+    const author = given({ name: 'curry', postCount: 18, views: 12345 })
+    await renderArticle({ author, bodyMarkdown: headings(3) })
+
+    const nav = screen.getByRole('navigation', { name: '目录' })
+    expect(nav.parentElement).toBe(cards()[0]!.parentElement)
+    expect(nav.previousElementSibling).toBe(cards()[0])
+  })
+
+  it.each([
+    [1, 1, '1 Post', '1 View'],
+    [1, 12345, '1 Post', '12k Views'],
+    [2, 0, '2 Posts', '0 Views'],
+  ])('作者卡片 / 英文界面：%d 篇、%d 次', async (postCount, views, posts, reads) => {
+    const author = given({ name: '林一', bio: '写技术', postCount, views })
+    await renderEnglish({ author })
+
+    for (const card of cards('About the author')) {
+      expect(card.textContent).toBe(`About the author林林一写技术${posts}${reads}`)
+    }
+  })
+
+  it('作者卡片 / 缺一部分：阅读量关着时没有阅读那一格', async () => {
+    const author = given({ name: 'curry', bio: '写技术', postCount: 18, views: null })
+    await renderArticle({ author })
+
+    for (const card of cards()) {
+      expect(card.textContent).toBe('关于作者Ccurry写技术18 文章')
+      expect(within(card).getByText('18').parentElement!.parentElement!.children).toHaveLength(1)
+    }
+  })
+
+  it('作者卡片 / 缺一部分：作者接口返回 500 时只有第一个字和笔名', async () => {
+    vi.spyOn(process.stdout, 'write').mockReturnValue(true)
+    vi.mocked(getAuthor).mockResolvedValue({
+      error: {},
+      response: new Response(null, { status: 500 }),
+    } as never)
+    await renderArticle({ author: { name: 'curry', handle: 'curry', departed: false } })
+
+    for (const card of cards()) {
+      expect(card.textContent).toBe('关于作者Ccurry')
+      expect(within(card).getByRole('link').getAttribute('href')).toBe('/authors/curry/')
+    }
+  })
+
+  it.each([
+    ['👨‍👩‍👧一家', '👨‍👩‍👧'],
+    ['林一', '林'],
+    ['éa', 'É'],
+    ['abcdefghijklmnopqrstuvwxyzabcd', 'A'],
+  ])('作者卡片 / 笔名以表情或长字开头：%s 的第一个字是 %s', async (name, initial) => {
+    await renderArticle({ author: given({ name, postCount: 1, views: 1 }) })
+
+    expect(initials()).toEqual([initial, initial])
+  })
+
+  it('作者卡片 / 笔名与简介里的标签只当文字', async () => {
+    const name = '<b>林一</b><img src=x onerror=alert(1)>'
+    const bio = '<script>alert(2)</script><b>写技术</b><img src=x onerror=alert(3)>'
+    const author = given({ name, bio, postCount: 18, views: 12345 })
+    const { container } = await renderArticle({ author })
+
+    const markup = 'b, img, script'
+    for (const card of cards()) {
+      const link = within(card).getByRole('link')
+      expect(link.textContent).toBe(name)
+      // The name and the bio; the numbers below have a `b` of their own.
+      const words = link.parentElement!.parentElement!
+      expect(words.textContent).toBe(`${name}${bio}`)
+      expect(words.querySelector(markup)).toBeNull()
+    }
+    expect(initials()).toEqual(['<', '<'])
+    const byline = container.querySelector('header')!
+    expect(within(byline).getByRole('link').textContent).toBe(name)
+    expect(byline.querySelector(markup)).toBeNull()
+  })
+
+  it('作者卡片 / 作者资料关着：只有 2 个标题时没有卡片、目录，也没有右栏', async () => {
+    const { container } = await renderArticle({ author: null, bodyMarkdown: headings(2) })
+
+    expect(screen.queryByRole('region')).toBeNull()
+    expect(screen.queryByRole('navigation', { name: '目录' })).toBeNull()
+    // Straight after the title block and the body come the previous and next posts.
+    const sheet = container.querySelector('header')!.parentElement!
+    expect(sheet.nextElementSibling!.tagName).toBe('NAV')
   })
 })
 
@@ -446,9 +745,9 @@ describe('匿名文章的署名', () => {
     async (_, renderIn, name, aboutTitle) => {
       const { container } = await renderIn({ author })
 
-      expect(container.querySelector('header p')!.textContent!.startsWith(`${name} · `)).toBe(true)
-      const about = screen.getByRole('region', { name: aboutTitle })
-      expect(about.textContent).toBe(`${aboutTitle}${name}`)
+      const line = container.querySelector('header > div')!
+      expect(line.firstChild!.textContent).toBe(name)
+      for (const card of cards(aboutTitle)) expect(card.textContent).toBe(`${aboutTitle}${name}`)
       expect(screen.queryByRole('link', { name })).toBeNull()
       expect(container.querySelector('a[href^="/authors/"]')).toBeNull()
       expect(getAuthor).not.toHaveBeenCalled()

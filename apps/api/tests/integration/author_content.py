@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from collections.abc import Collection
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Table, select
+from sqlalchemy import Table, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.author_data import repositories
+from app.content.authors.models import AuthorProfile
 from app.content.interactions.models import PostViewCount
 from app.content.media.models import Media
 from app.content.models import PostWorkingCopy
@@ -25,6 +28,8 @@ OWNED = {"posts", "post_working_copies", "media", "author_profiles", "authors", 
 SITE_OWNED = OWNED - {"authors", "post_reviews"}
 # a reader's, removed by `erase_deleted_account` and not by anything an author does
 READER_OWNED = {"readers", "deleted_accounts", "post_likes", "post_favorites"}
+# set by the site owner, not content: leaving keeps it, and only the account's deletion removes it
+STOP_OWNED = {"writing_stops"}
 
 Rows = dict[str, list[dict[str, Any]]]
 
@@ -39,10 +44,89 @@ async def stored_rows(session: AsyncSession) -> Rows:
     return found
 
 
+async def _time_columns(session: AsyncSession) -> dict[str, list[str]]:
+    """Every column of the database that holds a point in time, by table; from its catalog, so
+    that one no model names is read too."""
+    result = await session.execute(
+        text(
+            "SELECT table_name, column_name FROM information_schema.columns "
+            "WHERE table_schema = 'public' AND data_type LIKE 'timestamp %'"
+        )
+    )
+    found: dict[str, list[str]] = {}
+    for table, column in result:
+        found.setdefault(table, []).append(column)
+    assert found
+    return found
+
+
+async def stored_times(session: AsyncSession) -> list[tuple[str, str, datetime]]:
+    """Table, column and value of every time stored now; one without a zone is read as UTC."""
+    found = []
+    for table, columns in (await _time_columns(session)).items():
+        for column in columns:
+            # names from the system catalog
+            query = f'SELECT "{column}" FROM "{table}" WHERE "{column}" IS NOT NULL'  # noqa: S608
+            for value in (await session.execute(text(query))).scalars():
+                aware = value if value.tzinfo else value.replace(tzinfo=UTC)
+                found.append((table, column, aware))
+    await session.rollback()
+    return found
+
+
+async def age_times(session: AsyncSession, age: timedelta) -> None:
+    """Moves every stored time `age` into the past, as if all of it was written then."""
+    columns_by_table = await _time_columns(session)
+    # for this transaction: a trigger keeps a publication time from being changed
+    await session.execute(text("SET LOCAL session_replication_role = replica"))
+    for table, columns in columns_by_table.items():
+        values = ", ".join(f'"{column}" = "{column}" - :age' for column in columns)
+        # names from the system catalog
+        await session.execute(text(f'UPDATE "{table}" SET {values}'), {"age": age})  # noqa: S608
+    await session.commit()
+
+
+async def tables_with_an_owner(session: AsyncSession) -> set[str]:
+    """Every table of the database with a `user_id` column; from its catalog, as above."""
+    result = await session.execute(
+        text(
+            "SELECT table_name FROM information_schema.columns "
+            "WHERE table_schema = 'public' AND column_name = 'user_id'"
+        )
+    )
+    found = set(result.scalars())
+    await session.rollback()
+    return found
+
+
+async def rows_mentioning(session: AsyncSession, needles: Collection[str]) -> dict[str, int]:
+    """How many rows of each table contain one of `needles` anywhere, the whole row read as text;
+    tables with none are left out. The tables are those of the database's catalog, so that one no
+    model names is searched too."""
+    # r::text escapes these, and an empty needle is in every row
+    assert needles and all(needle and not set(needle) & set('"\\') for needle in needles)
+    tables = await session.scalars(
+        text(
+            "SELECT tablename FROM pg_tables "
+            "WHERE schemaname = 'public' AND tablename <> 'alembic_version'"
+        )
+    )
+    condition = " OR ".join(f"strpos(r::text, :n{i}) > 0" for i in range(len(needles)))
+    values = {f"n{i}": needle for i, needle in enumerate(needles)}
+    found = {}
+    for table in tables.all():
+        # names from the system catalog, the needles bound
+        query = f'SELECT count(*) FROM "{table}" AS r WHERE {condition}'  # noqa: S608
+        if count := (await session.execute(text(query), values)).scalar_one():
+            found[table] = count
+    await session.rollback()
+    return found
+
+
 def owned_tables() -> list[Table]:
     tables = [table for table in Base.metadata.sorted_tables if "user_id" in table.c]
     # so that finding nothing cannot pass, and a new table is looked at when it arrives
-    assert {table.name for table in tables} == OWNED | READER_OWNED
+    assert {table.name for table in tables} == OWNED | READER_OWNED | STOP_OWNED
     return [table for table in tables if table.name in OWNED]
 
 
@@ -79,10 +163,13 @@ def working_copy(owner: str | None, **values: Any) -> PostWorkingCopy:
     )
 
 
-async def add_reviews(session: AsyncSession, writer: str) -> None:
+async def add_reviews(
+    session: AsyncSession, writer: str, *, body: str = "正文", reason: str = "请注明出处"
+) -> None:
     """Two more drafts of the writer's, one waiting for the site owner and one sent back."""
-    for state, reason in (("pending", None), ("returned", "请注明出处")):
+    for state, why in (("pending", None), ("returned", reason)):
         copy = working_copy(writer)
+        copy.body_markdown = body
         session.add(copy)
         await session.flush()
         session.add(
@@ -93,7 +180,7 @@ async def add_reviews(session: AsyncSession, writer: str) -> None:
                 state=state,
                 version=copy.version,
                 submitted_at=AT,
-                reason=reason,
+                reason=why,
             )
         )
     await session.commit()
@@ -137,3 +224,11 @@ async def seed_others(session: AsyncSession) -> None:
 async def seed_writer(session: AsyncSession) -> None:
     await make_profile(session, "linyi", PEN_NAME, user_id=WRITER, bio=BIO)
     await add_writer(session, WRITER)
+
+
+async def assert_address_free(session: AsyncSession, handle: str) -> None:
+    """Nothing holds the page address, and another writer can be given it at once."""
+    assert (await stored_rows(session))["retired_handles"] == []
+    assert await repositories.is_handle_retired(session, handle) is False
+    session.add(AuthorProfile(user_id=WRITER_B, handle=handle, name="别人", bio=""))
+    await session.commit()

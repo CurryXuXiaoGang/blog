@@ -58,7 +58,7 @@ const outline = (page: Page) =>
 /** Looks that the page around the article could change. */
 const looks = (page: Page) =>
   page.locator('article').evaluate((article) =>
-    ['h1', 'header p', '[data-post-body]'].map((selector) => {
+    ['h1', 'header > h1 + div', '[data-post-body]'].map((selector) => {
       const { font, color, overflowWrap } = getComputedStyle(article.querySelector(selector)!)
       const { width } = article.querySelector(selector)!.getBoundingClientRect()
       return { selector, font, color, overflowWrap, width }
@@ -98,6 +98,9 @@ for (const width of [375, 1280]) {
     await expect(page.locator('article header')).toContainText('分钟读完')
     await expect(page.locator('main script')).toHaveCount(0)
     expect(await page.evaluate(() => 'hacked' in window)).toBe(false)
+    // What only readers get: the action rail and the view count.
+    await expect(page.getByRole('group', { name: '互动' })).toHaveCount(0)
+    await expect(page.locator('article header')).not.toContainText(/阅读 \d/)
     expect((await request.get('/posts/my-post/')).status()).toBe(404)
     const previewed = [await outline(page), await looks(page), await minutes(page)]
     const text = await postBody(page).textContent()
@@ -133,6 +136,16 @@ for (const width of [390, 320]) {
     ).toBe(true)
   })
 }
+
+test('文章页右栏的宽度 / 没有右栏、写作预览：预览里目录那一栏仍是 16rem', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await write(page, '## 一\n\n正文\n\n## 二\n\n正文\n\n## 三\n\n正文')
+  await button(page, '预览').click()
+
+  const column = page.locator('main [data-toc="aside"]').locator('..')
+  await expect(column).toBeVisible()
+  expect((await column.boundingBox())!.width).toBe(16 * 16)
+})
 
 test('预览 / 渲染脚本在首次预览时才加载', async ({ page }) => {
   const scripts: Promise<string>[] = []

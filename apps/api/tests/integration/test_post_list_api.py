@@ -24,6 +24,7 @@ from tests.integration.admin_client import (
     admin_client,
     build_app,
     same_app_client,
+    seen_of,
 )
 from tests.integration.posts_factory import make_post, make_profile
 
@@ -569,6 +570,7 @@ async def test_公开文章列表接口__没公开的标题标签与数字都不
 ) -> None:
     """A draft, a post taken down and a change that waits for review, each read and liked."""
     await add_writer(db_session, WRITER)
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)
     for slug, status, published_at in (
         ("draft-slug", PostStatus.DRAFT, None),
         ("gone-slug", PostStatus.UNPUBLISHED, _T),
@@ -583,7 +585,8 @@ async def test_公开文章列表接口__没公开的标题标签与数字都不
             user_id=WRITER,
         )
         await _counted(db_session, hidden, views=7777, likes=3)
-    app = build_app(postgres_url, view_count_enabled=on, reactions_enabled=on)
+    # open writing in both cases: a listed writer writes only then (add-open-writing D22)
+    app = build_app(postgres_url, open_writing=True, view_count_enabled=on, reactions_enabled=on)
     posts, post_id = "/api/v1/admin/posts", str(uuid.uuid4())
     old = {
         "slug": "shown",
@@ -605,7 +608,10 @@ async def test_公开文章列表接口__没公开的标题标签与数字都不
         )
         assert sent.status_code == 200, sent.text
         (waiting,) = (await owner.get("/api/v1/admin/reviews")).json()["items"]
-        approved = await owner.post(f"/api/v1/admin/reviews/{waiting['submissionId']}/approve")
+        approved = await owner.post(
+            f"/api/v1/admin/reviews/{waiting['submissionId']}/approve",
+            json={"profileSeen": seen_of("jia", "甲")},
+        )
         assert approved.status_code == 200, approved.text
         shown = await db_session.get_one(Post, uuid.UUID(post_id))
         await _counted(db_session, shown, views=12, likes=2)

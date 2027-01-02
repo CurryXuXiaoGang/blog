@@ -83,7 +83,7 @@ async def test_文章管理列表__只列自己的(postgres_url: str, db_session
     await add_writer(db_session, WRITER)
     async with (
         admin_client(postgres_url) as owner,
-        admin_client(postgres_url, sub=WRITER) as writer,
+        admin_client(postgres_url, sub=WRITER, open_writing=True) as writer,
     ):
         owners = {await _create(owner, "a"), await _create(owner, "b")}
         writers = {await _create(writer, "c")}
@@ -107,7 +107,8 @@ async def test_别人的文章按不存在处理__用别人的编号新建(
 ) -> None:
     await add_writer(db_session, WRITER)
     await add_writer(db_session, WRITER_B)
-    app = build_app(postgres_url)
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)
+    app = build_app(postgres_url, open_writing=True)
     async with admin_client(postgres_url, sub=victim, app=app) as writer:
         post_id = await _create(writer, "theirs")
         if state == "published":
@@ -118,7 +119,7 @@ async def test_别人的文章按不存在处理__用别人的编号新建(
     stored = (before.title, before.body_markdown, before.version, before.user_id)
     await db_session.rollback()
 
-    async with admin_client(postgres_url, sub=actor) as other:
+    async with admin_client(postgres_url, sub=actor, open_writing=True) as other:
         response = await other.post(_POSTS, json={"id": post_id, "title": "抢占"})
         listed = (await other.get(_POSTS)).json()
 
@@ -136,7 +137,7 @@ async def test_标签建议只来自自己的文章__各看各的(
     await add_writer(db_session, WRITER)
     async with (
         admin_client(postgres_url) as owner,
-        admin_client(postgres_url, sub=WRITER) as writer,
+        admin_client(postgres_url, sub=WRITER, open_writing=True) as writer,
     ):
         await _publish(owner, await _create(owner, "a", tags=["后端"]))
         await _create(writer, "b", tags=["摄影"])
@@ -153,7 +154,7 @@ async def test_标签建议只来自自己的文章__还没写过(
     await add_writer(db_session, WRITER)
     async with admin_client(postgres_url) as owner:
         await _create(owner, "a", tags=["后端"])
-    async with admin_client(postgres_url, sub=WRITER) as writer:
+    async with admin_client(postgres_url, sub=WRITER, open_writing=True) as writer:
         response = await writer.get(_TAGS)
 
     assert response.json() == {"items": []}
@@ -205,17 +206,18 @@ async def test_别人的文章按不存在处理__读和改别人的草稿(
 ) -> None:
     await add_writer(db_session, WRITER)
     await add_writer(db_session, WRITER_B)
-    app = build_app(postgres_url)
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)
+    app = build_app(postgres_url, open_writing=True)
     async with admin_client(postgres_url, sub=victim, app=app) as writer:
         post_id = await _post_to_attack(app, writer, operation)
         before = (await writer.get(f"{_POSTS}/{post_id}")).json()
 
-    async with admin_client(postgres_url, sub=actor) as other:
+    async with admin_client(postgres_url, sub=actor, open_writing=True) as other:
         refused = await _attempt(other, operation, post_id)
         missing = await _attempt(other, operation, str(uuid.uuid4()))
         expected = await _status_of_missing(other, operation)
 
-    async with admin_client(postgres_url, sub=victim) as writer:
+    async with admin_client(postgres_url, sub=victim, open_writing=True) as writer:
         after = (await writer.get(f"{_POSTS}/{post_id}")).json()
 
     assert missing.status_code == expected, missing.text
@@ -227,7 +229,8 @@ async def test_别人的文章按不存在处理__发布写入归属(
     postgres_url: str, db_session: AsyncSession
 ) -> None:
     await add_writer(db_session, WRITER)
-    app = build_app(postgres_url)
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)
+    app = build_app(postgres_url, open_writing=True)
     async with (
         admin_client(postgres_url, app=app) as owner,
         same_app_client(app, sub=WRITER) as writer,
@@ -246,7 +249,7 @@ async def test_别人的文章按不存在处理__删掉的草稿仍归原作者
     await add_writer(db_session, WRITER)
     async with (
         admin_client(postgres_url) as owner,
-        admin_client(postgres_url, sub=WRITER) as writer,
+        admin_client(postgres_url, sub=WRITER, open_writing=True) as writer,
     ):
         post_id = await _create(writer, "a")
         assert (await _delete(writer, post_id)).status_code == 204
@@ -524,7 +527,7 @@ def media_app(postgres_url: str) -> Iterator[FastAPI]:
             postgres_url,
             media_bucket=BUCKET,
             s3_endpoint_url=ENDPOINT,
-            author_profiles_enabled=True,
+            open_writing=True,
         )
 
 
@@ -532,6 +535,7 @@ async def test_写作页显示我的额度__受邀作者的四项已用与上限
     postgres_url: str, db_session: AsyncSession, media_app: FastAPI
 ) -> None:
     await add_writer(db_session, WRITER)
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)
     async with admin_client(postgres_url, sub=WRITER, app=media_app) as writer:
         await _use_some_of_everything(media_app, writer)
         # a deleted image can still be restored, so it still takes up room

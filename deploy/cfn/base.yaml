@@ -463,7 +463,7 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: curryxu-blog-review-waiting
-      AlarmDescription: 有人提交了文章，等你审核。这不是网站故障。请打开博客的写作页，进博客后台查看。
+      AlarmDescription: 有人提交了文章或资料，等你审核。这不是网站故障。请打开 blog.curryxu.com/write/admin 查看。 Someone submitted a post or a profile for your review. This is not an outage. Open blog.curryxu.com/write/admin to see it.
       Namespace: curryxu-blog
       MetricName: ReviewSubmitted
       Statistic: Sum

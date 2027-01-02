@@ -77,12 +77,21 @@ async def get_admin_profile(
 
 
 @admin_router.put(
-    "/profile", dependencies=[Depends(_require_profiles)], responses=problem_responses(404)
+    "/profile",
+    dependencies=[Depends(_require_profiles)],
+    responses=problem_responses(404, 429),
 )
 async def save_admin_profile(
     data: ProfileInput, request: Request, session: Annotated[AsyncSession, Depends(get_session)]
 ) -> OwnProfile:
-    return await author_service.update_own_profile(session, current_writer(request).owner_id, data)
+    state = request.app.state
+    return await author_service.update_own_profile(
+        session,
+        current_writer(request).owner_id,
+        data,
+        rate=state.profile_rate,
+        clock=state.clock,
+    )
 
 
 @admin_router.get("/posts")
