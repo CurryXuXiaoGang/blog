@@ -8,9 +8,7 @@
 
 | 事 | 状态 |
 |---|---|
-| tasks 3.9（网址里看不出某个人的状态，下载被拒那两个场景） | 待 PR 47：`_back_to_page` 还不在本分支。不补上就归档，会把没有实现的两个场景写进主规格 |
-| tasks 3.5（端到端） | 本机只跑过 `open-writing.spec.ts`；整套待 GitHub 通过后再勾 |
-| tasks 4.2（草稿 PR 上的 `make check`、`make e2e`） | 本分支当前头没有 GitHub 结果 |
+| 合入 `origin/main`（`ae956957`，含 PR 47）之后的 GitHub 整套 | 本分支还没推送，没有结果；本机结果见「下载被拒的网址不写原因」|
 | OpenSpec Verify、Baseline Compliance（G2）、Human Acceptance | 另起新上下文做 |
 
 ### 最后一次静态检查（`092e856a`）
@@ -148,6 +146,42 @@ GitHub（来源：派活方记录）：PR 55 在 `fb1361a4` 上 make-check、e2e
 - 网页文字（A，提交 `7df0c994`）换掉的旧文字，断言没有放宽或删除：StartForm.test.tsx 的说明与地址提示（中英文）、「不填就提交」和「不合格」里的 `handle_invalid` 文字、「打开时不能填」里的停写标题；AuthNotice.test.tsx 的停写标题（中英文）；Editor.test.tsx 的停写标题（中文）。
 - 点击范围与截图：e2e/open-writing 只加断言和用例；`seed.ts` 的 `clearWriters` 连停写记录一起清。
 
+### GitHub 结果（合入 PR 47 之前的 `d32bc422`）
+
+来源：派活方记录，本会话没有打开运行页面。ci 53225144525：后端 3087 通过；端到端 797 通过、10 跳过；部署脚本 134 通过、0 失败。sdd-check 与 security 通过。tasks 3.5、4.2 据此勾选。
+
+### 下载被拒的网址不写原因（Task 11，tasks 3.9）
+
+- 合入 `origin/main` 到 `ae956957`。PR 47 之后 main 又由 `fix-export-refusal-address`（`54fdb139`）把 `_back_to_page` 改成了本任务要的样子（三个代码照写、其余 `refused`、不带 `wait`），所以本任务**没有改产品代码**，只补测试和规格。冲突五处，两边都留；下载仍在 `MemberRoute`、`require_member` 之后。
+- 新测试 `test_网址里看不出某个人的状态__各种拒绝的网址都一样`：六种原因、七种情形，先用不接受网页的请求确认原因码，再比对浏览器请求的 Location。合并后的代码上 7 passed。反证：把 `_back_to_page` 临时改成原样写出原因码，7 条全部失败，依次写出 `unauthenticated`、`not_started`、`writing_stopped`、`mfa_required`（两条）、`not_author`、`storage_unavailable`；改回后 `router.py` 与反证前相同。
+- 页面没有用 `wait`。新增 DataPanel 用例（中英文）记录现状：停写后退出的人带 `refused=refused` 回来，页面只写停写说明，没有下载区和「没有导出成功」。第一次就通过。
+- 认得的三种代码沿用 main 的测试。
+- 规格：`author-data` 增量「导出自己的内容」以 main 的新正文为底，只改「谁能下载」半句。其余 MODIFIED 需求 main 这次没有改过。
+- main 在本次 fetch 之后又进了 PR 56（只改别的测试与归档文档），没有再合。
+
+PR 47 里断言旧网址、被本条取代的几处（这些改动随 `54fdb139` 从 main 合入，本会话没有改它们）：
+
+| 用例 | 旧 | 新 |
+|---|---|---|
+| test_author_export `名额满时直接打开` | `refused=export_busy&wait=5` | `refused=export_busy` |
+| test_author_export `下载程序照旧` | `refused=export_limit&wait=…` | `refused=export_limit` |
+| test_author_export `登录过期与不是作者`（没登录） | `refused=unauthenticated` | `refused=refused` |
+| 同上（别人） | `refused=not_author` | `refused=refused` |
+| test_author_export `图片存储故障` | `refused=storage_unavailable` | `refused=refused` |
+| DataPanel.test `别的拒绝` 的输入 | `storage_unavailable` | `refused` |
+| DataPanel.test `登录过期时给登录入口` 的输入 | `unauthenticated` | `refused` |
+
+本机结果（端到端没有跑）：
+
+| 命令 | 结果 |
+|---|---|
+| `uv run pytest` test_author_export、test_author_leave、test_admin_access、test_admin_ownership、test_open_writing_access、test_export_download、test_window_counter | 第一次 437 passed、56 failed：全部是 test_open_writing_access 的权限表，PR 47 新增的 `HEAD …/my-data/export` 不在写死的操作清单里。清单加上它、HEAD 只比状态码（与 PR 47 在 test_admin_access 的做法相同）后，该文件 124 passed；另六个文件在第一次里 369 passed、0 失败 |
+| `uv run ruff check .`、`ruff format --check .`、`mypy .` | 通过；255 个文件无问题 |
+| `vitest run src/features/author-data src/app/write src/features/post-authoring/reasons.test.ts --maxWorkers=2` | 9 文件 191 passed |
+| `tsc --noEmit`、`eslint .`、`prettier --check .` | 通过 |
+| `make api-contract` | Contract check PASSED |
+| `openspec validate add-open-writing --strict` | 通过 |
+
 ### Scenario → 测试
 
 按测试名匹配。标「同需求」的没有以场景命名的用例，由以该需求命名的用例覆盖。
@@ -180,7 +214,8 @@ GitHub（来源：派活方记录）：PR 55 在 `fb1361a4` 上 make-check、e2e
 | | 写文章入口的版式 | e2e/write-entry、e2e/open-writing |
 | | 请求体先收完再处理 | 同需求：test_request_bodies |
 | author-data | 已经退出的四种答复、没有退出成功、被停写但没退出 | DataPanel.test.tsx、test_author_leave、test_open_writing_access |
-| | 网址里看不出：各种拒绝、页面认得的三种原因 | **没有实现**，待 PR 47 |
+| | 网址里看不出：各种拒绝的网址都一样 | test_author_export、DataPanel.test.tsx |
+| | 网址里看不出：页面认得的三种原因 | test_author_export、DataPanel.test.tsx |
 | | 网址里看不出：没开始的人打开写作页、脚本没加载好就提交 | e2e/open-writing、StartForm.test.tsx |
 | | 导出自己的内容（三条） | test_author_export、test_export_memory、test_window_counter |
 | | 匿名文章的署名（四条） | test_author_leave、test_feeds_api、page.test.tsx |

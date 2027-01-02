@@ -760,6 +760,30 @@ describe('直接打开下载地址被拒时回到页面', () => {
     })
   })
 
+  it.each([
+    ['zh', /停了你的写作/, '下载我的内容', '没有导出成功'],
+    [
+      'en',
+      /The site owner stopped your writing on/,
+      'Download your content',
+      'The export didn’t work',
+    ],
+  ] as const)(
+    '网址里看不出某个人的状态__停写后退出的人回到页面看到停写说明（%s）',
+    async (lang, why, region, downloadFailed) => {
+      api.myData.mockResolvedValue(
+        failed({ kind: 'writing_stopped', stoppedAt: 1799129002, canLeave: false }),
+      )
+
+      renderIn(lang, <DataPanel authUrl="https://curryxu.com" refused="refused" />)
+      await settle()
+
+      expect(screen.getByText(why)).toBeInTheDocument()
+      expect(screen.queryByRole('region', { name: region })).toBeNull()
+      expect(screen.queryByText(downloadFailed)).toBeNull()
+    },
+  )
+
   it('直接打开下载地址被拒时回到页面__页面问到的等待时间优先于网址里的', async () => {
     api.myData.mockResolvedValue(status({ retryAfterSeconds: 7200 }))
 
