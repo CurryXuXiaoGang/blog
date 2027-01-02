@@ -177,7 +177,7 @@ describe('在待审核里处理资料修改', () => {
 
     await click('退回', rows()[0])
     expect(dialog()).toHaveAccessibleName('退回这份资料？')
-    expect(dialog()).toHaveTextContent('作者会看到你写的原因，改好后可以再改。读者看到的内容不变。')
+    expect(dialog()).toHaveTextContent('作者会看到你写的原因，可以改好再提交。读者看到的内容不变。')
     await click('退回', dialog())
     expect(dialog()).toHaveTextContent('要写原因')
     expect(api.returnProfile).not.toHaveBeenCalled()

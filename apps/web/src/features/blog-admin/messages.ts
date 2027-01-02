@@ -106,7 +106,7 @@ export const zh = {
   approveNameAndBio: '读者会看到新的笔名和简介。',
   approveBio: '读者会看到新的简介。',
   returnProfileTitle: '退回这份资料？',
-  returnProfileExplained: '作者会看到你写的原因，改好后可以再改。读者看到的内容不变。',
+  returnProfileExplained: '作者会看到你写的原因，可以改好再提交。读者看到的内容不变。',
   profileApproved: '已通过。',
   profileGone: '这份资料已经不在等待审核了：可能作者改过，也可能已经处理过。',
   profileBusy: '有别的操作正在处理这份资料，请稍后再试',
