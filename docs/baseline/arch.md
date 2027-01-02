@@ -205,7 +205,7 @@ tools/<tool>/  每个工具一个模块
 | 月度 AWS 成本 | 上限未定，见遗留事项 | AWS Budgets |
 
 ## 7. 安全与隐私
-- **账号**：账号、登录、会话与协议由 curryxu.com 提供；博客不接触密码与邮箱，页面只放指向 curryxu.com 登录页、账号页与协议页的链接。公开页面由读者的浏览器向 curryxu.com 询问是否已登录与界面语言；博客服务器不调用它、不保存答复，只经会话 Cookie `blog_lang` 看到语言及是否来自账号；已登录读者点语言时，浏览器把所选语言记到账号（`add-account-entry`，owner 2026-12-29 批准）。后端识别登录用户（`add-author-api`）：读登录 Cookie `cx_access`，用 curryxu.com 的公钥（JWKS）验 RS256 签名与声明；**只有 `/api/v1/admin/` 与 `/api/v1/me/` 读它**，后者是读者自己的接口，不要求二次验证（`add-post-reactions`）；令牌不入库、不进日志与错误响应。
+- **账号**：账号、登录、会话与协议由 curryxu.com 提供；博客不接触密码与邮箱，页面只放指向 curryxu.com 登录页、账号页与协议页的链接。公开页面由读者的浏览器向 curryxu.com 询问是否已登录与界面语言；博客服务器不调用它、不保存答复，只经会话 Cookie `blog_lang` 看到语言及是否来自账号；已登录读者点语言时，浏览器把所选语言记到账号（`add-account-entry`，owner 2026-12-29 批准）。后端识别登录用户（`add-author-api`）：读登录 Cookie `cx_access`，用 curryxu.com 的公钥（JWKS）验 RS256 签名与声明；**只有 `/api/v1/admin/` 与 `/api/v1/me/` 读它**，后者是读者自己的接口，不要求二次验证（`add-post-reactions`）；另有一处：打开 `/write/admin` 及其下的页面时，站点把 `cx_access` 转给博客后端问是不是站长（`add-blog-admin`）；令牌不入库、不进日志与错误响应。
 - **角色与权限**：visitor、user、author 三种角色，**权限只在服务端校验**。author 含站长与已开始写作的账号：**站长必须启用二次验证（TOTP）**，其他作者不要求（owner 2027-01-01）。作者判定（`add-author-api`、`add-post-ownership`，`add-open-writing` 改写）依次是：令牌的账号编号等于站长账号编号时只走站长这条路，`amr` 不含 `mfa` 即拒绝，不再当作普通作者；没有配置站长则全部拒绝；其他账号要在作者名单（`authors`）里、没有被停写（`writing_stops`），并且开放写作开着（它、作者资料开关、站长账号三样齐全才算开）。被停写或开关关着时，名单里的人仍能导出和退出。名单里的作者注销账号后，令牌即使仍有效，读写一律 401；站长由配置指定，不查已注销标记（`add-post-reactions`）。
 - **数据隔离**：BR-7 在代码里的落点见 §3「个人数据的强制规则」。
 - **个人数据**：RDS 与 S3 开启静态加密；全程 HTTPS，开启 HSTS；备份受同样的访问控制。数据导出与账号注销的实现见 §3 的登记制（BR-8）。

@@ -5,8 +5,16 @@ import styles from './write.module.css'
 /** What came back when the profile was read; null until it has. */
 export type ProfileRead = Awaited<ReturnType<AdminApi['profile']>> | null
 
-/** The name a post of this author will show, once it is known that it will show one. */
-export const penNameOf = (profile: ProfileRead) => (profile?.ok ? profile.data.name : undefined)
+/**
+ * The name a post of this author will show, once it is known that it will show one: a new one that
+ * waits for the site owner is accepted along with the post.
+ */
+export function penNameOf(profile: ProfileRead) {
+  if (!profile?.ok) return undefined
+  // An API from before has no `proposal`.
+  const { name, proposal } = profile.data
+  return proposal?.state === 'pending' ? proposal.name : name
+}
 
 /**
  * Under which name the post will appear, and who can read drafts. A failure here says nothing about

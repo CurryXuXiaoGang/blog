@@ -29,9 +29,10 @@ from tests.integration.admin_client import (
     admin_client,
     build_app,
     publish_as_owner_approved,
+    seen_of,
     token,
 )
-from tests.integration.posts_factory import make_post
+from tests.integration.posts_factory import make_post, make_profile
 from tests.integration.reader_client import OTHER_READER, PROBE, READER, probe_app, reader_token
 from tests.service_logs import served
 
@@ -143,7 +144,13 @@ async def _everything_stored(session: AsyncSession) -> str:
     return "\n".join(rows)
 
 
-_OWNERSHIP = {"authors.user_id", "posts.user_id", "post_working_copies.user_id"}
+_OWNERSHIP = {
+    "authors.user_id",
+    "posts.user_id",
+    "post_working_copies.user_id",
+    # approval needs the writer's profile (add-profile-review)
+    "author_profiles.user_id",
+}
 
 
 async def _columns_holding(session: AsyncSession, account_id: str, used: str) -> set[str]:
@@ -316,6 +323,7 @@ async def test_受邀作者的编号只在归属与名单里(
     postgres_url: str, db_session: AsyncSession, capsys: pytest.CaptureFixture[str]
 ) -> None:
     await add_writer(db_session, WRITER)
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)
     used = token(sub=WRITER)
     post_id = str(uuid.uuid4())
     content = {"slug": "theirs", "title": "标题", "summary": "摘要", "bodyMarkdown": "正文"}
@@ -343,6 +351,7 @@ async def test_受邀作者的编号只在归属与名单里__也点赞收藏时
     postgres_url: str, db_session: AsyncSession
 ) -> None:
     await add_writer(db_session, WRITER)
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)
     used = token(sub=WRITER)
     post_id = str(uuid.uuid4())
     content = {"slug": "hello", "title": "标题", "summary": "摘要", "bodyMarkdown": "正文"}
@@ -390,7 +399,11 @@ async def test_受邀作者的编号只在归属与名单里__从开始写作到
         review = f"{_ADMIN}/reviews/{listed.json()['items'][0]['submissionId']}"
         responses += [
             listed,
-            await client.post(f"{review}/approve", headers=as_owner),
+            await client.post(
+                f"{review}/approve",
+                headers=as_owner,
+                json={"profileSeen": seen_of("linyi", "林一", "")},
+            ),
             await client.get(f"{_PUBLIC}/theirs"),
         ]
         async with app.state.session_factory() as session:

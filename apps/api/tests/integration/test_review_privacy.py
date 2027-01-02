@@ -108,6 +108,7 @@ _CONSOLE = {
     "GET /api/v1/internal/owner/overview",
     "POST /api/v1/internal/owner/users",
     "POST /api/v1/internal/owner/user",
+    "GET /api/v1/internal/owner/todo",
 }
 
 # The parts of a public post that each outlet shows; the outlets left out show numbers only.
@@ -311,11 +312,12 @@ def _has_total(answer: bytes) -> bool:
 
 
 def _counted(answers: _Answers) -> tuple[bool, int, dict[str, int]]:
-    """Whether the writer is among the authors, their number of posts, and every month with its
-    number of posts."""
+    """Whether the writer is among the authors, their number of posts (the status of their page
+    instead, when it does not open), and every month with its number of posts."""
+    ((status, _),) = [v for key, v in answers.items() if key.split(" ")[0] == "作者主页与篇数"]
     return (
         _HANDLE in [author["handle"] for author in _json(answers, "作者列表")["items"]],
-        _json(answers, "作者主页与篇数")["postCount"],
+        _json(answers, "作者主页与篇数")["postCount"] if status == 200 else status,
         {month["month"]: month["count"] for month in _json(answers, "月份数")["items"]},
     )
 
@@ -377,7 +379,9 @@ class _Scene:
         assert response.status_code == 204, response.text
 
     async def approve(self) -> None:
-        response = await self.owner.post(f"{await self._waiting()}/approve")
+        review = await self._waiting()
+        seen = (await self.owner.get(review)).json()["profile"]["seen"]
+        response = await self.owner.post(f"{review}/approve", json={"profileSeen": seen})
         assert response.status_code == 200, response.text
         own = await self.writer.get(f"{_POSTS}/{self.post_id}")
         self._take(own)
@@ -486,7 +490,7 @@ async def test_没通过的内容不公开__新文章等待审核或被退回(sc
     hidden = await scene.review_changes_nothing(new)
 
     _assert_hidden(hidden, new)
-    assert _counted(hidden) == (False, 0, _OWNERS_MONTHS)
+    assert _counted(hidden) == (False, 404, _OWNERS_MONTHS)
     # the same look finds all of it once it is approved
     await scene.send("submit")
     await scene.approve()
@@ -534,7 +538,7 @@ async def test_没通过的内容不公开__收藏过的文章下线后再提交
 
     for version in (old, new):
         _assert_hidden(hidden, version)
-    assert _counted(hidden) == (False, 0, _OWNERS_MONTHS)
+    assert _counted(hidden) == (False, 404, _OWNERS_MONTHS)
     favorites, export = _json(hidden, "收藏列表"), _json(hidden, "读者的数据导出")
     assert (favorites["items"], favorites["total"]) == ([], 0)
     offline = _json(hidden, "下线文章上的记录")

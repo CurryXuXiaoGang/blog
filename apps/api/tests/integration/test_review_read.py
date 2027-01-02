@@ -9,10 +9,10 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.content.models import PostWorkingCopy
+from app.content.models import Post, PostWorkingCopy
 from app.content.review.models import PostReview
 from app.core.readers.models import DeletedAccount
 from tests.integration.admin_client import (
@@ -22,6 +22,7 @@ from tests.integration.admin_client import (
     WRITER,
     WRITER_B,
     same_app_client,
+    seen_of,
     token,
 )
 from tests.integration.posts_factory import make_profile
@@ -204,6 +205,17 @@ async def test_查看提交的那一版__新文章(
             for image in (hidden, shown)
         ],
         "publicUrl": None,
+        "profile": {
+            "handle": "jia",
+            "name": "甲",
+            "bio": "",
+            "current": None,
+            "seen": seen_of("jia", "甲"),
+            "changed": True,
+            "first": True,
+            "mixedScripts": False,
+        },
+        "changed": [],
     }
     assert WRITER not in response.text
     for image in response.json()["images"]:
@@ -360,7 +372,7 @@ async def test_审核接口只对站长开放__各种身份(
     assert len(operations) >= 3
     # the submission there is, one there is not, and an id that is none
     wanted = [
-        (method, path.format(submission_id=one, media_id=image))
+        (method, path.format(submission_id=one, media_id=image, post_id=one))
         for method, path in sorted(operations)
         for one in (submission, uuid.uuid4(), "not-an-id")
     ]
@@ -407,7 +419,10 @@ async def test_审核接口只对站长开放__别的请求方法也像没有这
     served = _review_operations(_admin_operations(app))
     assert served
     others = [
-        (method, path.format(submission_id=uuid.uuid4(), media_id=uuid.uuid4()))
+        (
+            method,
+            path.format(submission_id=uuid.uuid4(), media_id=uuid.uuid4(), post_id=uuid.uuid4()),
+        )
         for path in {path for _, path in served}
         for method in ("GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE")
         if (method, path) not in served
@@ -419,3 +434,147 @@ async def test_审核接口只对站长开放__别的请求方法也像没有这
             assert refused.status_code == 404
             # a 405 would name the methods there are
             assert _wire(refused) == _wire(await client.request(method, _MISSING)), (method, url)
+
+
+@pytest.mark.parametrize(
+    ("name", "mixed"),
+    [("\u041caria", True), ("Curry\u7684\u732b", False)],
+    ids=["加西里尔", "中文加英文"],
+)
+async def test_提示混用字母的笔名__审核详情原样给出笔名(
+    writer: httpx.AsyncClient,
+    owner: httpx.AsyncClient,
+    db_session: AsyncSession,
+    name: str,
+    mixed: bool,
+) -> None:
+    await make_profile(db_session, "jia", name, user_id=WRITER)
+    submission = await _submit(writer, db_session, await _draft(db_session))
+
+    response = await owner.get(f"{_REVIEWS}/{submission}")
+
+    profile = response.json()["profile"]
+    assert (profile["name"], profile["mixedScripts"]) == (name, mixed)
+    assert WRITER not in response.text
+
+
+async def _changed(
+    writer: httpx.AsyncClient, owner: httpx.AsyncClient, session: AsyncSession, post_id: uuid.UUID
+) -> list[str]:
+    submission = await _submit(writer, session, post_id)
+    response = await owner.get(f"{_REVIEWS}/{submission}")
+    assert response.status_code == 200, response.text
+    changed: list[str] = response.json()["changed"]
+    return changed
+
+
+@pytest.mark.parametrize(
+    ("edits", "changed"),
+    [
+        ({"title": "改过"}, ["title"]),
+        ({"summary": "改过"}, ["summary"]),
+        ({"slug": "moved"}, ["slug"]),
+        ({"tags": ["新"]}, ["tags"]),
+        ({"language": "en"}, ["language"]),
+        ({"body_markdown": "改过"}, ["bodyMarkdown"]),
+        (
+            {
+                "body_markdown": "改过",
+                "language": "en",
+                "tags": ["新"],
+                "slug": "moved",
+                "summary": "改过",
+                "title": "改过",
+            },
+            ["title", "summary", "slug", "tags", "language", "bodyMarkdown"],
+        ),
+        # outer space is not published, so it is no change
+        ({"title": " 标题 ", "slug": " hello ", "summary": "改过"}, ["summary"]),
+    ],
+    ids=["标题", "摘要", "地址", "标签", "语言", "正文", "全部", "首尾空格"],
+)
+async def test_审核页__变化项(
+    writer: httpx.AsyncClient,
+    owner: httpx.AsyncClient,
+    db_session: AsyncSession,
+    edits: dict[str, Any],
+    changed: list[str],
+) -> None:
+    post_id = await _published(db_session, **edits)
+
+    assert await _changed(writer, owner, db_session, post_id) == changed
+
+
+@pytest.mark.parametrize(
+    ("edits", "changed"),
+    [
+        ({"title": " 标题 ", "slug": " hello ", "summary": " 摘要 "}, []),
+        ({"tags": ["RUST"]}, ["tags"]),
+        ({"body_markdown": " 正文 "}, ["bodyMarkdown"]),
+    ],
+    ids=["短字段首尾空格", "标签只换大小写", "正文首尾空格"],
+)
+async def test_审核页__变化项_和通过后读者看到的一致(
+    writer: httpx.AsyncClient,
+    owner: httpx.AsyncClient,
+    db_session: AsyncSession,
+    edits: dict[str, Any],
+    changed: list[str],
+) -> None:
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)
+    # taken down: one that is public and differs only in outer space cannot be submitted at all
+    post_id = await _published(db_session, status="unpublished", tags=["Rust"])
+    await db_session.execute(update(Post).where(Post.id == post_id).values(tags=["Rust"]))
+    await db_session.execute(
+        update(PostWorkingCopy).where(PostWorkingCopy.id == post_id).values(**edits)
+    )
+    await db_session.commit()
+    stored = select(Post.title, Post.summary, Post.body_markdown, Post.tags, Post.language)
+    stored = stored.where(Post.id == post_id)
+    before = (await db_session.execute(stored)).mappings().one()
+    submission = await _submit(writer, db_session, post_id)
+
+    told = (await owner.get(f"{_REVIEWS}/{submission}")).json()["changed"]
+    seen = (await owner.get(f"{_REVIEWS}/{submission}")).json()["profile"]["seen"]
+    approved = await owner.post(f"{_REVIEWS}/{submission}/approve", json={"profileSeen": seen})
+
+    assert approved.status_code == 200, approved.text
+    after = (await db_session.execute(stored)).mappings().one()
+    assert told == changed
+    assert [name for name in after if after[name] != before[name]] == [
+        "body_markdown" if name == "bodyMarkdown" else name for name in changed
+    ]
+    assert (await owner.get("/api/v1/posts/hello")).status_code == 200
+
+
+async def test_审核页__变化项_公开着的只多了空格交不上来(
+    writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    post_id = await _published(db_session, title=" 标题 ")
+
+    refused = await _send(writer, "submit", post_id, 3)
+
+    _assert_refused(refused, 409, "nothing_to_review")
+
+
+async def test_审核页__变化项_新文章是空的(
+    writer: httpx.AsyncClient, owner: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    assert await _changed(writer, owner, db_session, await _draft(db_session)) == []
+
+
+@pytest.mark.parametrize(
+    ("edits", "changed"),
+    [({}, []), ({"title": "改过", "body_markdown": "改过"}, ["title", "bodyMarkdown"])],
+    ids=["没改", "改了标题和正文"],
+)
+async def test_审核页__变化项_下线的照样比(
+    writer: httpx.AsyncClient,
+    owner: httpx.AsyncClient,
+    db_session: AsyncSession,
+    edits: dict[str, Any],
+    changed: list[str],
+) -> None:
+    post_id = await _published(db_session, status="unpublished", **edits)
+
+    assert await _changed(writer, owner, db_session, post_id) == changed

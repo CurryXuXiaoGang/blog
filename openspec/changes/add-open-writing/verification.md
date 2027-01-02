@@ -198,7 +198,7 @@ GitHub（来源：派活方记录）：PR 55 在 `fb1361a4` 上 make-check、e2e
 | arch §3 分层 | 名单与停写在 `core/writers`，资料在 `content/authors`；分层单元测试在 Task 4 通过 | 符合 |
 | arch §3 登记制 | 注销删名单行与停写记录（test_account_events）；导出由 `update-author-data-for-review` 补 | 符合 |
 | arch §3 时间戳列 | `writing_stops` 只有停写时间 | 偏离，design 已记（协调者决定） |
-| arch §3 迁移向前兼容 | 0020 只加一列一表；test_migrations | 符合 |
+| arch §3 迁移向前兼容 | 0021 只加一列一表（原为 0020，合入 add-profile-review 时改号）；test_migrations | 符合 |
 | arch §4 日志 | 没有新日志；test_credential_privacy 扫 DEBUG 日志 | 符合 |
 | arch §7 | 站长仍要两步验证；基线已按本块改（`ff969fd0`） | 偏离并改基线（人确认） |
 | arch §8 | 开关默认 `false`，随应用栈参数；assert_templates | 符合 |

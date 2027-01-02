@@ -40,6 +40,8 @@ from tests.integration.admin_client import (
 _POSTS = "/api/v1/admin/posts"
 _PROBE = "/api/v1/admin/probe"
 _REVIEWS = "/api/v1/admin/reviews"
+_PROFILE_REVIEWS = "/api/v1/admin/profile-reviews"
+_SITE = "/api/v1/admin/site"
 _NO_STORE = "private, no-store"
 _LIMIT = 1024 * 1024
 
@@ -529,8 +531,18 @@ def _admin_operations(app: FastAPI) -> set[tuple[str, str]]:
 
 
 def _review_operations(operations: set[tuple[str, str]]) -> set[tuple[str, str]]:
-    """Those the site owner decides on submissions with: nobody else is told that they exist."""
-    return {(method, path) for method, path in operations if f"{path}/".startswith(f"{_REVIEWS}/")}
+    """Those of reviewing, of pen names and bios too, and of the admin pages: nobody but the site
+    owner is told that they exist."""
+    hidden = (f"{_REVIEWS}/", f"{_PROFILE_REVIEWS}/", f"{_SITE}/")
+    return {(method, path) for method, path in operations if f"{path}/".startswith(hidden)}
+
+
+_SITE_OPERATIONS = {
+    ("GET", _SITE),
+    ("GET", f"{_SITE}/posts"),
+    ("POST", f"{_SITE}/posts/{{post_id}}/unpublish"),
+    ("POST", f"{_SITE}/posts/{{post_id}}/restore"),
+}
 
 
 # what a path converter accepts; a plain parameter and {name:uuid} take a UUID
@@ -581,6 +593,7 @@ async def test_写作接口只对作者开放__每一个注册的写作路由都
         ("POST", f"{one}/delete"),
         ("GET", "/api/v1/admin/tags"),
     }
+    assert operations >= _SITE_OPERATIONS
 
     # no cookie; the right Origin, so that writes are refused for the missing login alone
     async with admin_client(postgres_url, cookie=None, app=app) as client:
@@ -606,7 +619,12 @@ async def test_写作接口只对作者开放__每一个注册的写作路由都
         answers = await _answers(client, operations)
 
     reviews = _review_operations(operations)
-    assert reviews
+    assert reviews >= {
+        ("GET", _REVIEWS),
+        ("GET", _PROFILE_REVIEWS),
+        ("POST", f"{_PROFILE_REVIEWS}/approve"),
+        ("POST", f"{_PROFILE_REVIEWS}/return"),
+    }
     # the site owner without the second factor is told so there too; to others nothing is there
     hidden = reviews if sub != AUTHOR else set()
     assert answers == {
@@ -628,6 +646,22 @@ async def test_审核接口只对站长开放__没配置站长时谁都一样(
             async with same_app_client(app, sub=sub) as client:
                 answers = await _answers(client, operations)
             assert answers == dict.fromkeys(operations, (404, None, _NO_STORE))
+
+
+async def test_别人打开后台是不存在__名单里的作者与错误来源(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    app = build_app(postgres_url)
+    writes = {(method, path) for method, path in _SITE_OPERATIONS if method != "GET"}
+
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        hidden = await _answers(writer, _SITE_OPERATIONS)
+    async with admin_client(postgres_url, app=app, origin="https://curryxu.com") as owner:
+        refused = await _answers(owner, writes)
+
+    assert hidden == dict.fromkeys(_SITE_OPERATIONS, (404, None, _NO_STORE))
+    assert refused == dict.fromkeys(writes, (403, "origin_not_allowed", _NO_STORE))
 
 
 async def test_审核接口只对站长开放__不查作者名单(

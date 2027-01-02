@@ -779,6 +779,68 @@ def test_全站每天阅读总数__迁移0018升降级(postgres_url: str) -> Non
         _drop_db(admin_url, dbname)
 
 
+def test_开放写作开关__迁移0021只加守则版本列与两列的停写表_回滚往返(postgres_url: str) -> None:
+    """Existing writers survive with no guidelines version; `writing_stops` keeps two things."""
+    from alembic.config import Config
+
+    from alembic import command
+
+    dbname = "open_writing_rollback"
+    temp_url, admin_url = _make_urls(postgres_url, dbname)
+    _create_db(admin_url, dbname)
+
+    async def _run(sql: str) -> list[tuple[object, ...]]:
+        engine = create_async_engine(temp_url)
+        try:
+            async with engine.begin() as conn:
+                result = await conn.execute(text(sql))
+                return [tuple(row) for row in result.fetchall()] if result.returns_rows else []
+        finally:  # a refused statement too: its connection would keep the database in use
+            await engine.dispose()
+
+    def _columns(table: str) -> list[tuple[object, ...]]:
+        return asyncio.run(
+            _run(
+                "SELECT column_name, data_type, is_nullable FROM information_schema.columns"  # noqa: S608
+                f" WHERE table_name = '{table}' ORDER BY column_name"
+            )
+        )
+
+    try:
+        cfg = Config("alembic.ini")
+        cfg.set_main_option("sqlalchemy.url", temp_url)
+        command.upgrade(cfg, "0020")
+        before = _columns("authors")
+        asyncio.run(_run("INSERT INTO authors (user_id) VALUES ('writer-before')"))
+
+        command.upgrade(cfg, "head")
+        assert _columns("authors") == sorted([*before, ("guidelines_version", "text", "YES")])
+        assert asyncio.run(_run("SELECT user_id, guidelines_version FROM authors")) == [
+            ("writer-before", None)
+        ]
+        assert _columns("writing_stops") == [
+            ("stopped_at", "timestamp with time zone", "NO"),
+            ("user_id", "text", "NO"),
+        ]
+        insert = "INSERT INTO writing_stops (user_id, stopped_at) VALUES "
+        asyncio.run(_run(insert + "('a', '2027-01-02 00:00:00+00')"))
+        with pytest.raises(IntegrityError, match="uq_writing_stops_stopped_at"):
+            asyncio.run(_run(insert + "('b', '2027-01-02 00:00:00+00')"))
+        with pytest.raises(IntegrityError, match="pk_writing_stops"):
+            asyncio.run(_run(insert + "('a', '2027-01-02 00:00:01+00')"))
+        with pytest.raises(IntegrityError, match="ck_writing_stops_user_id_not_empty"):
+            asyncio.run(_run(insert + "('', '2027-01-02 00:00:02+00')"))
+
+        command.downgrade(cfg, "0020")
+        assert "writing_stops" not in _list_tables(temp_url)
+        assert _columns("authors") == before
+
+        command.upgrade(cfg, "head")
+        assert "writing_stops" in _list_tables(temp_url)
+    finally:
+        _drop_db(admin_url, dbname)
+
+
 def test_迁移0019__回滚往返(postgres_url: str) -> None:
     """Downgrade to 0018 drops the review table and keeps working copies; re-upgrade restores it."""
     from alembic.config import Config
@@ -805,62 +867,86 @@ def test_迁移0019__回滚往返(postgres_url: str) -> None:
         _drop_db(admin_url, dbname)
 
 
-def test_开放写作开关__迁移0020只加守则版本列与两列的停写表_回滚往返(postgres_url: str) -> None:
-    """Existing writers survive with no guidelines version; `writing_stops` keeps two things."""
+def test_维护自己的资料__迁移0020的约束与回滚往返(postgres_url: str) -> None:
+    """0020 holds a proposed name and bio to three shapes, and rolls back to the table as before."""
     from alembic.config import Config
 
     from alembic import command
 
-    dbname = "open_writing_rollback"
+    dbname = "profile_proposals"
     temp_url, admin_url = _make_urls(postgres_url, dbname)
-    _create_db(admin_url, dbname)
 
-    async def _run(sql: str) -> list[tuple[object, ...]]:
+    async def _run(statement: str) -> list[tuple[object, ...]]:
         engine = create_async_engine(temp_url)
-        async with engine.begin() as conn:
-            result = await conn.execute(text(sql))
-            rows = [tuple(row) for row in result.fetchall()] if result.returns_rows else []
-        await engine.dispose()
-        return rows
+        try:
+            async with engine.begin() as conn:
+                result = await conn.execute(text(statement))
+                return [tuple(row) for row in result] if result.returns_rows else []
+        finally:
+            await engine.dispose()
 
-    def _columns(table: str) -> list[tuple[object, ...]]:
+    def _shape() -> list[tuple[object, ...]]:
         return asyncio.run(
             _run(
-                "SELECT column_name, data_type, is_nullable FROM information_schema.columns"  # noqa: S608
-                f" WHERE table_name = '{table}' ORDER BY column_name"
+                "SELECT column_name, data_type || ' ' || is_nullable || ' '"
+                " || coalesce(column_default, '') FROM information_schema.columns"
+                " WHERE table_name = 'author_profiles'"
+                " UNION ALL SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint"
+                " WHERE conrelid = 'author_profiles'::regclass"
+                " UNION ALL SELECT indexname, indexdef FROM pg_indexes"
+                " WHERE tablename = 'author_profiles' ORDER BY 1, 2"
             )
         )
 
+    def _propose(handle: str, name: str, bio: str, at: str, reason: str) -> None:
+        asyncio.run(
+            _run(
+                "INSERT INTO author_profiles (id, user_id, handle, name,"  # noqa: S608
+                " proposed_name, proposed_bio, proposed_at, proposal_reason)"
+                f" VALUES (gen_random_uuid(), '{handle}', '{handle}', '{handle}',"
+                f" {name}, {bio}, {at}, {reason})"
+            )
+        )
+
+    _create_db(admin_url, dbname)
     try:
         cfg = Config("alembic.ini")
         cfg.set_main_option("sqlalchemy.url", temp_url)
         command.upgrade(cfg, "0019")
-        before = _columns("authors")
-        asyncio.run(_run("INSERT INTO authors (user_id) VALUES ('writer-before')"))
+        before = _shape()
+        rows = "SELECT user_id, handle, name, bio FROM author_profiles"
 
+        command.upgrade(cfg, "0020")
+        null = "NULL"
+        _propose("none", null, null, null, null)
+        _propose("pending", "'New'", "''", "now()", null)
+        _propose("returned", "'Same'", "''", null, "'why'")
+
+        for handle, shape in (
+            # half a proposal
+            ("half", ("'x'", null, "now()", null)),
+            # neither waiting nor returned
+            ("neither", ("'x'", "''", null, null)),
+            # both waiting and returned
+            ("both", ("'x'", "''", "now()", "'why'")),
+            # waiting or returned with nothing proposed
+            ("nothing", (null, null, "now()", null)),
+        ):
+            with pytest.raises(IntegrityError, match="ck_author_profiles_proposal_shape"):
+                _propose(handle, *shape)
+
+        # only waiting names are held, whatever their case
+        with pytest.raises(IntegrityError, match="uq_author_profiles_lower_proposed_name"):
+            _propose("second", "'NEW'", "''", "now()", null)
+        _propose("again", "'same'", "''", "now()", null)
+
+        # compared at the head: the models also hold what later migrations add
         command.upgrade(cfg, "head")
-        assert _columns("authors") == sorted([*before, ("guidelines_version", "text", "YES")])
-        assert asyncio.run(_run("SELECT user_id, guidelines_version FROM authors")) == [
-            ("writer-before", None)
-        ]
-        assert _columns("writing_stops") == [
-            ("stopped_at", "timestamp with time zone", "NO"),
-            ("user_id", "text", "NO"),
-        ]
-        insert = "INSERT INTO writing_stops (user_id, stopped_at) VALUES "
-        asyncio.run(_run(insert + "('a', '2027-01-02 00:00:00+00')"))
-        with pytest.raises(IntegrityError, match="uq_writing_stops_stopped_at"):
-            asyncio.run(_run(insert + "('b', '2027-01-02 00:00:00+00')"))
-        with pytest.raises(IntegrityError, match="pk_writing_stops"):
-            asyncio.run(_run(insert + "('a', '2027-01-02 00:00:01+00')"))
-        with pytest.raises(IntegrityError, match="ck_writing_stops_user_id_not_empty"):
-            asyncio.run(_run(insert + "('', '2027-01-02 00:00:02+00')"))
-
+        command.check(cfg)  # the models say the same as the migrations
+        kept = asyncio.run(_run(rows))
         command.downgrade(cfg, "0019")
-        assert "writing_stops" not in _list_tables(temp_url)
-        assert _columns("authors") == before
-
+        assert _shape() == before
+        assert asyncio.run(_run(rows)) == kept
         command.upgrade(cfg, "head")
-        assert "writing_stops" in _list_tables(temp_url)
     finally:
         _drop_db(admin_url, dbname)

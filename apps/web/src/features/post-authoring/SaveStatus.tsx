@@ -110,6 +110,11 @@ function reason(t: Translate, failure: AdminFailure, button: string, saving: boo
       return failure.until === undefined
         ? t('submitLimit', { n: failure.limit })
         : t('submitLimitUntil', { n: failure.limit, time: minuteAfter(failure.until) })
+    case 'profile_limit':
+      // The api always says how long; no wording was decided for a limit without a time.
+      return failure.until === undefined
+        ? t('whyServer', { button })
+        : t('profileLimit', { n: failure.limit, time: minuteAfter(failure.until) })
     case 'owner_publishes':
       return t('ownerPublishes')
     case 'review_required':

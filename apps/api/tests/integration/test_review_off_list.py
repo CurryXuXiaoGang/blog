@@ -20,6 +20,7 @@ from tests.integration.test_review_decide import (
     _approve,
     _approved,
     _decide,
+    _jia,
     _return,
     _shown,
     _stored,
@@ -36,7 +37,7 @@ from tests.integration.test_review_submit import (
     writer,
 )
 
-__all__ = ["_writers", "app", "owner", "reader", "writer"]  # fixtures
+__all__ = ["_jia", "_writers", "app", "owner", "reader", "writer"]  # fixtures
 
 
 @pytest.fixture

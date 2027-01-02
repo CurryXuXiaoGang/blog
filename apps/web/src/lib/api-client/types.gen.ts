@@ -425,6 +425,16 @@ export type AdminTags = {
 };
 
 /**
+ * ApproveInput
+ */
+export type ApproveInput = {
+    /**
+     * Profileseen
+     */
+    profileSeen: string;
+};
+
+/**
  * Approved
  */
 export type Approved = {
@@ -810,9 +820,14 @@ export type Overview = {
 /**
  * OwnProfile
  *
- * What a writer sees of their own profile; the handle is read only.
+ * What a writer sees of their own profile; the handle is read only. `name` and `bio` are
+ * what readers see.
  */
 export type OwnProfile = {
+    /**
+     * Awaitsfirstpost
+     */
+    awaitsFirstPost: boolean;
     /**
      * Bio
      */
@@ -822,9 +837,14 @@ export type OwnProfile = {
      */
     handle: string;
     /**
+     * Ispublic
+     */
+    isPublic: boolean;
+    /**
      * Name
      */
     name: string;
+    proposal: Proposal | null;
 };
 
 /**
@@ -845,6 +865,83 @@ export type OwnReview = {
      * Submittedat
      */
     submittedAt: string;
+};
+
+/**
+ * OwnerTodo
+ */
+export type OwnerTodo = {
+    /**
+     * Posts
+     */
+    posts: Array<TodoPost>;
+    /**
+     * Poststotal
+     */
+    postsTotal: number;
+    /**
+     * Profiles
+     */
+    profiles: Array<{
+        [key: string]: string;
+    }>;
+    /**
+     * Profilestotal
+     */
+    profilesTotal: number;
+};
+
+/**
+ * PendingProfile
+ *
+ * A writer's new pen name or bio in the site owner's list, beside what readers see. Names
+ * the profile by its own id, never by account.
+ */
+export type PendingProfile = {
+    current: ProfileText;
+    /**
+     * Handle
+     */
+    handle: string;
+    /**
+     * Mixedscripts
+     */
+    mixedScripts: boolean;
+    /**
+     * Profileid
+     */
+    profileId: string;
+    proposed: ProfileText;
+    /**
+     * Proposedat
+     */
+    proposedAt: string;
+    /**
+     * Seen
+     */
+    seen: string;
+};
+
+/**
+ * PendingProfilePage
+ */
+export type PendingProfilePage = {
+    /**
+     * Items
+     */
+    items: Array<PendingProfile>;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pagesize
+     */
+    pageSize: number;
+    /**
+     * Total
+     */
+    total: number;
 };
 
 /**
@@ -1103,6 +1200,22 @@ export type ProblemDetails = {
 };
 
 /**
+ * ProfileApproveInput
+ *
+ * Which proposal is decided on; in the body, as addresses are logged (design D23).
+ */
+export type ProfileApproveInput = {
+    /**
+     * Profileid
+     */
+    profileId: string;
+    /**
+     * Seen
+     */
+    seen: string;
+};
+
+/**
  * ProfileInput
  */
 export type ProfileInput = {
@@ -1114,6 +1227,64 @@ export type ProfileInput = {
      * Name
      */
     name: string;
+};
+
+/**
+ * ProfileReturnInput
+ */
+export type ProfileReturnInput = {
+    /**
+     * Profileid
+     */
+    profileId: string;
+    /**
+     * Reason
+     */
+    reason: string;
+    /**
+     * Seen
+     */
+    seen: string;
+};
+
+/**
+ * ProfileText
+ *
+ * A pen name and bio.
+ */
+export type ProfileText = {
+    /**
+     * Bio
+     */
+    bio: string;
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
+ * Proposal
+ *
+ * A pen name and bio the site owner has not approved, waiting or returned with why.
+ */
+export type Proposal = {
+    /**
+     * Bio
+     */
+    bio: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Reason
+     */
+    reason: string | null;
+    /**
+     * State
+     */
+    state: 'pending' | 'returned';
 };
 
 /**
@@ -1240,6 +1411,10 @@ export type ReviewDetail = {
      */
     bodyMarkdown: string;
     /**
+     * Changed
+     */
+    changed: Array<'title' | 'summary' | 'slug' | 'tags' | 'language' | 'bodyMarkdown'>;
+    /**
      * Images
      */
     images: Array<ReviewImage>;
@@ -1255,6 +1430,7 @@ export type ReviewDetail = {
      * Penname
      */
     penName: string | null;
+    profile: ReviewedProfile | null;
     /**
      * Publicurl
      */
@@ -1301,6 +1477,43 @@ export type ReviewImage = {
      * Path
      */
     path: string;
+};
+
+/**
+ * ReviewedProfile
+ *
+ * The profile that approving the writer's post makes public, as the site owner reads it.
+ */
+export type ReviewedProfile = {
+    /**
+     * Bio
+     */
+    bio: string;
+    /**
+     * Changed
+     */
+    changed: boolean;
+    current: ProfileText | null;
+    /**
+     * First
+     */
+    first: boolean;
+    /**
+     * Handle
+     */
+    handle: string;
+    /**
+     * Mixedscripts
+     */
+    mixedScripts: boolean;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Seen
+     */
+    seen: string;
 };
 
 /**
@@ -1405,6 +1618,74 @@ export type Segment = {
 };
 
 /**
+ * SiteOverview
+ */
+export type SiteOverview = {
+    /**
+     * Pendingposts
+     */
+    pendingPosts: number;
+};
+
+/**
+ * SitePost
+ *
+ * A post that has been public, as readers see or saw it. Never names its writer by account.
+ */
+export type SitePost = {
+    /**
+     * Author
+     */
+    author: 'owner' | 'writer' | 'anonymous';
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Penname
+     */
+    penName: string | null;
+    /**
+     * Publicurl
+     */
+    publicUrl: string | null;
+    /**
+     * Publishedat
+     */
+    publishedAt: string;
+    /**
+     * Status
+     */
+    status: 'published' | 'unpublished';
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
+ * SitePostPage
+ */
+export type SitePostPage = {
+    /**
+     * Items
+     */
+    items: Array<SitePost>;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pagesize
+     */
+    pageSize: number;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
  * StartInput
  *
  * What is in the fields is judged by the service, which names the field that is wrong.
@@ -1454,6 +1735,44 @@ export type TagList = {
      * Items
      */
     items: Array<TagCount>;
+};
+
+/**
+ * TakeDownInput
+ */
+export type TakeDownInput = {
+    /**
+     * Reason
+     */
+    reason?: string | null;
+};
+
+/**
+ * TodoPost
+ *
+ * A post that waits for the site owner: no account id and none of its text.
+ */
+export type TodoPost = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Isupdate
+     */
+    isUpdate: boolean;
+    /**
+     * Penname
+     */
+    penName: string;
+    /**
+     * Submittedat
+     */
+    submittedAt: string;
+    /**
+     * Title
+     */
+    title: string;
 };
 
 /**
@@ -2696,6 +3015,166 @@ export type SaveAdminProfileResponses = {
 
 export type SaveAdminProfileResponse = SaveAdminProfileResponses[keyof SaveAdminProfileResponses];
 
+export type ListProfileReviewsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/admin/profile-reviews';
+};
+
+export type ListProfileReviewsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ListProfileReviewsError = ListProfileReviewsErrors[keyof ListProfileReviewsErrors];
+
+export type ListProfileReviewsResponses = {
+    /**
+     * Successful Response
+     */
+    200: PendingProfilePage;
+};
+
+export type ListProfileReviewsResponse = ListProfileReviewsResponses[keyof ListProfileReviewsResponses];
+
+export type ApproveProfileReviewData = {
+    body: ProfileApproveInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/profile-reviews/approve';
+};
+
+export type ApproveProfileReviewErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ApproveProfileReviewError = ApproveProfileReviewErrors[keyof ApproveProfileReviewErrors];
+
+export type ApproveProfileReviewResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type ApproveProfileReviewResponse = ApproveProfileReviewResponses[keyof ApproveProfileReviewResponses];
+
+export type ReturnProfileReviewData = {
+    body: ProfileReturnInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/profile-reviews/return';
+};
+
+export type ReturnProfileReviewErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ReturnProfileReviewError = ReturnProfileReviewErrors[keyof ReturnProfileReviewErrors];
+
+export type ReturnProfileReviewResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type ReturnProfileReviewResponse = ReturnProfileReviewResponses[keyof ReturnProfileReviewResponses];
+
 export type GetAdminQuotaData = {
     body?: never;
     path?: never;
@@ -2850,7 +3329,7 @@ export type GetReviewResponses = {
 export type GetReviewResponse = GetReviewResponses[keyof GetReviewResponses];
 
 export type ApproveReviewData = {
-    body?: never;
+    body: ApproveInput;
     path: {
         /**
          * Submission Id
@@ -3018,6 +3497,221 @@ export type ReturnReviewResponses = {
 };
 
 export type ReturnReviewResponse = ReturnReviewResponses[keyof ReturnReviewResponses];
+
+export type ReadSiteOverviewData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/site';
+};
+
+export type ReadSiteOverviewErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ReadSiteOverviewError = ReadSiteOverviewErrors[keyof ReadSiteOverviewErrors];
+
+export type ReadSiteOverviewResponses = {
+    /**
+     * Successful Response
+     */
+    200: SiteOverview;
+};
+
+export type ReadSiteOverviewResponse = ReadSiteOverviewResponses[keyof ReadSiteOverviewResponses];
+
+export type ListSitePostsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/admin/site/posts';
+};
+
+export type ListSitePostsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ListSitePostsError = ListSitePostsErrors[keyof ListSitePostsErrors];
+
+export type ListSitePostsResponses = {
+    /**
+     * Successful Response
+     */
+    200: SitePostPage;
+};
+
+export type ListSitePostsResponse = ListSitePostsResponses[keyof ListSitePostsResponses];
+
+export type RestoreSitePostData = {
+    body?: never;
+    path: {
+        /**
+         * Post Id
+         */
+        post_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/site/posts/{post_id}/restore';
+};
+
+export type RestoreSitePostErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type RestoreSitePostError = RestoreSitePostErrors[keyof RestoreSitePostErrors];
+
+export type RestoreSitePostResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type RestoreSitePostResponse = RestoreSitePostResponses[keyof RestoreSitePostResponses];
+
+export type TakeDownSitePostData = {
+    body: TakeDownInput;
+    path: {
+        /**
+         * Post Id
+         */
+        post_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/site/posts/{post_id}/unpublish';
+};
+
+export type TakeDownSitePostErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type TakeDownSitePostError = TakeDownSitePostErrors[keyof TakeDownSitePostErrors];
+
+export type TakeDownSitePostResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type TakeDownSitePostResponse = TakeDownSitePostResponses[keyof TakeDownSitePostResponses];
 
 export type ListAdminTagsData = {
     body?: never;
@@ -3223,6 +3917,47 @@ export type ReadOwnerOverviewResponses = {
 };
 
 export type ReadOwnerOverviewResponse = ReadOwnerOverviewResponses[keyof ReadOwnerOverviewResponses];
+
+export type ReadOwnerTodoData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/internal/owner/todo';
+};
+
+export type ReadOwnerTodoErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ReadOwnerTodoError = ReadOwnerTodoErrors[keyof ReadOwnerTodoErrors];
+
+export type ReadOwnerTodoResponses = {
+    /**
+     * Successful Response
+     */
+    200: OwnerTodo;
+};
+
+export type ReadOwnerTodoResponse = ReadOwnerTodoResponses[keyof ReadOwnerTodoResponses];
 
 export type ReadOwnerAccountData = {
     body: AccountQuery;
