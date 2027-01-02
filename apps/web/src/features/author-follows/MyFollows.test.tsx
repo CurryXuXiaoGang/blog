@@ -235,14 +235,14 @@ describe('管理关注的人 / 样子', () => {
   })
 
   it('笔名有没有链接高度相同', async () => {
+    const shared = readFileSync(join(__dirname, '../post-reactions/reactions.module.css'), 'utf8')
     await open()
 
-    // The shared action is 48px high, the name without a link 44px.
-    expect(screen.getByRole('link', { name: '林一' }).className).not.toMatch(/action/)
-    for (const selector of ['.name {', '.link {']) {
-      const rule = css().slice(css().indexOf(selector))
-      expect(rule.slice(0, rule.indexOf('}'))).toContain('min-height: var(--tap-target)')
-    }
+    // The link takes the shared action's height; the name around it, linked or not, the same.
+    expect(screen.getByRole('link', { name: '林一' }).className).toMatch(/action/)
+    const height = (sheet: string, selector: string) =>
+      /min-height: ([^;]+);/.exec(sheet.slice(sheet.indexOf(selector)))?.[1]
+    expect(height(css(), '.name {')).toBe(height(shared, '.button,\n.action {'))
   })
 })
 
