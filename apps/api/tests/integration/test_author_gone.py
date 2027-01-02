@@ -7,8 +7,6 @@ Real PostgreSQL. Races that other files already hold, in both orders, are not re
   test_review_author_left.py, `退出与站长处理同时到达`; with handing one in: `退出与提交同时到达`
 - the deletion notice with approving or returning a post:
   test_review_decide.py, `注销与站长处理同时到达`
-- leaving and deleting all with approving a profile:
-  test_author_leave.py, `退出与通过同时到达`
 - the notice with a writer's own requests: test_review_account_deleted.py; every write with
   leaving or the notice, and delete-all leaving behind the notice: test_author_leave.py,
   `退出时仍有写请求`
@@ -201,6 +199,35 @@ _SEEDED = {
 }
 
 
+# Who has a row of their own in which table before the writer leaves, so that "unchanged" and
+# "nothing left" are never said of nothing. A new table with an owner goes into these lists.
+# The site owner: author data with no owner, reading under their own account id.
+_SITE_OWNER_HAS: dict[str, str | None] = {
+    "posts": None,
+    "post_working_copies": None,
+    "post_slugs": None,  # no owner column, here and below: of a post of theirs
+    "post_view_counts": None,
+    "media": None,
+    "author_profiles": None,
+    "readers": AUTHOR,
+    "post_likes": AUTHOR,
+    "post_favorites": AUTHOR,
+}
+_SITE_OWNER_LACKS = {
+    "authors",  # the site owner is never listed as a writer
+    "post_reviews",  # their posts are never reviewed
+}
+_OTHER_WRITER_HAS = {*_SITE_OWNER_HAS, *_SITE_OWNER_LACKS}
+# nobody's in either list: a row there is a marker of a deleted account, and neither is deleted
+_MARKERS = {"deleted_accounts"}
+
+
+def _owners_in(rows: Rows, table: str) -> set[str | None]:
+    """Whose rows the table holds; a row with no owner column is its post's owner's."""
+    posts = {row["id"]: row["user_id"] for row in rows["posts"]}
+    return {row["user_id"] if "user_id" in row else posts[row["post_id"]] for row in rows[table]}
+
+
 def _key(table: str, row: dict[str, Any]) -> tuple[Any, ...]:
     return tuple(row[column.name] for column in Base.metadata.tables[table].primary_key.columns)
 
@@ -239,9 +266,18 @@ async def test_离开后审核记录一条不剩__逐表扫描(
     before = await stored_rows(db_session)
     leavers = _leavers_keys(before)
     others = _without(before, leavers)
-    for table in await tables_with_an_owner(db_session):
-        owners = {row["user_id"] for row in others[table]}
-        assert owners, table
+    # both lists name every table with an owner, and the two whose rows belong by post
+    listed = await tables_with_an_owner(db_session) - _MARKERS | {"post_slugs", "post_view_counts"}
+    assert set(_SITE_OWNER_HAS) | _SITE_OWNER_LACKS == listed
+    assert listed == _OTHER_WRITER_HAS
+    # in `others`, which is what is compared below
+    for table, account in _SITE_OWNER_HAS.items():
+        assert account in _owners_in(others, table), f"nothing of the site owner's in {table}"
+    for table in _SITE_OWNER_LACKS:
+        owners = _owners_in(others, table)
+        assert not owners & {None, AUTHOR}, f"the site owner is in {table}"
+    for table in _OTHER_WRITER_HAS:
+        assert WRITER_B in _owners_in(others, table), f"nothing of the other writer's in {table}"
 
     gone = await _go(way, writer, login)
 
@@ -376,13 +412,15 @@ async def test_离开与站长处理同时到达__离开与通过文章(
         assert await rows_mentioning(db_session, [_UNSEEN]) == {}
 
 
-@pytest.mark.parametrize("notice_first", [True, False], ids=["注销在前", "通过在前"])
-async def test_离开与站长处理同时到达__注销与通过资料(
+@pytest.mark.parametrize("way", WAYS)
+@pytest.mark.parametrize("leave_first", [True, False], ids=["离开在前", "通过在前"])
+async def test_离开与站长处理同时到达__离开与通过资料(
     writer: httpx.AsyncClient,
     owner: httpx.AsyncClient,
     login: httpx.AsyncClient,
     db_session: AsyncSession,
-    notice_first: bool,
+    way: str,
+    leave_first: bool,
 ) -> None:
     await seed_writer(db_session)
     await make_post(db_session, "mine", published_at=AT, user_id=WRITER)
@@ -393,18 +431,26 @@ async def test_离开与站长处理同时到达__注销与通过资料(
         f"{_ADMIN}/profile-reviews/approve",
         json={"profileId": item["profileId"], "seen": item["seen"]},
     )
-    notice = _notify(login)
+    leave = _go(way, writer, login)
 
     responses = await overlapped(
         db_session,
-        *((notice, approve) if notice_first else (approve, notice)),
+        *((leave, approve) if leave_first else (approve, leave)),
         table="author_profiles",
     )
 
-    noticed, approved = responses if notice_first else reversed(responses)
-    assert noticed.status_code == 204, noticed.text
-    assert approved.status_code == (409 if notice_first else 204), approved.text
+    left, approved = responses if leave_first else reversed(responses)
+    assert left.status_code == 204, left.text
+    if leave_first:
+        assert (approved.status_code, approved.json()["code"]) == (409, "review_gone")
+    else:
+        assert approved.status_code == 204, approved.text
     assert await rows_mentioning(db_session, [_NEW_NAME, PEN_NAME, BIO]) == {}
+    shown = await login.get("/api/v1/posts/mine")
+    if way == "保留":
+        assert (shown.status_code, shown.json()["author"]) == (200, _FORMER), shown.text
+    else:
+        assert shown.status_code == 404, shown.text
 
 
 @pytest.mark.parametrize("leave_first", [True, False], ids=["退出在前", "注销在前"])
