@@ -32,7 +32,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 ### Task 0: 开工对齐
 - OpenSpec tasks: 0.1
-- Proves: reader-data、integration-curryxu、taxonomy、post-reading 的 MODIFIED（底稿是最新主规格）
+- Proves: reader-data、integration-curryxu、taxonomy、post-reading、author-data 的 MODIFIED（底稿是最新主规格）
 - Files: Modify `openspec/changes/add-author-follows/`（只在主规格或前置代码变了时）
 - Interfaces: 无。
 - RED: 无代码，无失败测试；替代验证是逐条对比主规格。
@@ -162,7 +162,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Commit: `feat: add the following page and its tab`
 
 ### Task 7: /me 的「我关注的人」
-- OpenSpec tasks: 2.3
+- OpenSpec tasks: 2.3、2.4
 - Proves: 管理关注的人（全部 Scenario）、关注只有本人知道 / 网址里没有作者、打开这两页不透露关注了谁 / 打开我的页、关注默认关闭（/me）
 - Files: Create `features/author-follows/{MyFollows.tsx,MyFollows.test.tsx,index.ts}`；Modify `app/me/{MySections.tsx,page.test.tsx}`、`features/reader-data/{DataSection.tsx,messages.ts,DataSection.test.tsx}`、`e2e/follows.spec.ts`
 - Interfaces: `MyFollows({ onRead, onSignedOut }: { onRead(on: boolean): void; onSignedOut(): void })`；`DataSection` 加 `follows?: boolean`。
@@ -177,6 +177,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - GREEN: 读法照 `OfflineReactions`（`page_size=50` 逐页读齐）；笔名是普通 `<a href="/authors/…/">`；只在已登录时挂载；取消走 `putFollow(following:false)`；日期用 `formatDate`。删除数据后按 `erased` 重读。
 - Verify: `pnpm --dir apps/web exec vitest run src/features/author-follows src/features/reader-data src/app/me` → 通过；`make e2e E2E_ARGS="e2e/follows.spec.ts e2e/reader-data.spec.ts"` → 通过
 - Commit: `feat: manage followed authors on /me`
+- 2.4（协调者决定 2027-01-02，最后补做）：Proves: author-data / 退出页写清楚后果。Files: `app/write/data/page.tsx`、`features/author-data/DataPanel.tsx`、`features/post-authoring/messages.ts`、`lib/read-failure.ts`、`e2e/author-data.spec.ts`、`api/tests/integration/test_author_leave.py`。GREEN: 页面用 `listPosts` 与 `followingOf` 得到开没开，开着时用 `leaveReadingFollows`（design D39、D40）。Commit: `feat: say what leaving does with follows`
 
 ### Task 8: 基线与运维说明
 - OpenSpec tasks: 3.1
@@ -219,5 +220,6 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 2.1 | Task 5 |
 | 2.2 | Task 6 |
 | 2.3 | Task 7 |
+| 2.4 | Task 7 |
 | 3.1 | Task 8 |
 | 3.2 | Task 9 |
