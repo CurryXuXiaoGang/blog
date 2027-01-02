@@ -15,7 +15,9 @@ import styles from './myFollows.module.css'
 const PAGE_SIZE = 50
 
 type Props = {
-  /** There was an answer: false when following is switched off. */
+  /** An earlier read said following is on: its name may be written though this one fails. */
+  on: boolean
+  /** Whether following is on. Not called where the answer does not say. */
   onRead(on: boolean): void
   /** Nobody is signed in (any more). The page says so, for everything on it. */
   onSignedOut(): void
@@ -26,7 +28,7 @@ type Props = {
  * is switched off. Names link with plain anchors: an address fetched ahead would tell the logs
  * whom the reader follows (design D20).
  */
-export default function MyFollows({ onRead, onSignedOut }: Props) {
+export default function MyFollows({ on, onRead, onSignedOut }: Props) {
   const { authUrl } = useAccountEntry()
   const { lang } = useI18n()
   // `turn` goes up to read again.
@@ -37,6 +39,7 @@ export default function MyFollows({ onRead, onSignedOut }: Props) {
   const [problem, setProblem] = useState<{ handle: string; failure: ReaderFailure } | null>(null)
   const [removed, setRemoved] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
+  const section = useRef<HTMLElement>(null)
   const buttons = useRef(new Map<string, HTMLButtonElement>())
   // Set once this list is done with: what was clicked was the wish of whoever was reading it.
   const gone = useRef(false)
@@ -48,7 +51,7 @@ export default function MyFollows({ onRead, onSignedOut }: Props) {
     !answer.ok && answer.failure.kind === 'login_required'
   const tell = useEffectEvent((answer: ReaderResult<unknown>) => {
     if (signedOut(answer)) onSignedOut()
-    else onRead(answer.ok || answer.failure.kind !== 'not_found')
+    else if (answer.ok || answer.failure.kind === 'not_found') onRead(answer.ok)
   })
 
   useEffect(() => {
@@ -130,11 +133,20 @@ export default function MyFollows({ onRead, onSignedOut }: Props) {
   }
   if (!result.ok && ['not_found', 'login_required'].includes(result.failure.kind)) return null
   const text = myFollowsText[lang]
+  // Only a read that worked says following is on; until one does, it is not named.
+  const named = on || result.ok
   return (
-    <section className={`${shared.section} ${styles.follows}`} aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`} ref={heading} tabIndex={-1} className={shared.sectionTitle}>
-        {text.title}
-      </h2>
+    <section
+      ref={section}
+      tabIndex={-1}
+      className={`${shared.section} ${styles.follows}`}
+      aria-labelledby={named ? `${id}-title` : undefined}
+    >
+      {named && (
+        <h2 id={`${id}-title`} ref={heading} tabIndex={-1} className={shared.sectionTitle}>
+          {text.title}
+        </h2>
+      )}
       <div className={shared.notice} role="status">
         {!result.ok && (
           <Notice
@@ -143,7 +155,7 @@ export default function MyFollows({ onRead, onSignedOut }: Props) {
             other={reactionText(lang, 'readFailed')}
             onRetry={() => {
               // The retry button is about to go.
-              heading.current?.focus()
+              ;(heading.current ?? section.current)?.focus()
               again()
             }}
             onExpire={again}

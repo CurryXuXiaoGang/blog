@@ -22,7 +22,7 @@ function Visit({ page }: { page: number }) {
   const [erased, setErased] = useState(0)
   // Goes up when a favorite's post was found to be offline.
   const [moved, setMoved] = useState(0)
-  // Only an answer about the follows says that they are switched on.
+  // Only a list of follows that was read says that they are switched on.
   const [follows, setFollows] = useState(false)
   const notice = useRef<HTMLDivElement>(null)
   const sections = useRef<HTMLDivElement>(null)
@@ -61,7 +61,12 @@ function Visit({ page }: { page: number }) {
             <>
               {/* Prefixed: the numbers alone can equal the favorites' key. */}
               <OfflineReactions key={`offline ${erased} ${moved}`} onSignedOut={signedOut} />
-              <MyFollows key={`follows ${erased}`} onRead={setFollows} onSignedOut={signedOut} />
+              <MyFollows
+                key={`follows ${erased}`}
+                on={follows}
+                onRead={setFollows}
+                onSignedOut={signedOut}
+              />
               <DataSection
                 follows={follows}
                 onErased={() => setErased((n) => n + 1)}

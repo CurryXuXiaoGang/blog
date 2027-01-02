@@ -316,6 +316,57 @@ describe('管理关注的人', () => {
     expect(listFollows).toHaveBeenCalledTimes(2)
   })
 
+  const unread = {
+    '500': () => refused(500),
+    断网: () => ({ error: new TypeError('fetch failed') }) as never,
+  }
+  it.each([
+    ['500', 'zh', '暂时读不出来', '重试'],
+    ['500', 'en', 'This can’t be loaded right now', 'Try again'],
+    ['断网', 'zh', '暂时读不出来', '重试'],
+    ['断网', 'en', 'This can’t be loaded right now', 'Try again'],
+  ] as const)(
+    '关注默认关闭 / 名单读不出来（%s，%s）：整页不提关注，可以重试',
+    async (how, lang, failed, retry) => {
+      vi.mocked(listFollows).mockResolvedValue(unread[how]())
+      await open(undefined, lang)
+
+      expect(screen.getByText(failed)).toBeInTheDocument()
+      expect(document.body.textContent).not.toMatch(/关注|follow/i)
+      await click(retry)
+      expect(listFollows).toHaveBeenCalledTimes(2)
+      expect(document.activeElement).not.toBe(document.body)
+      expect(document.body.textContent).not.toMatch(/关注|follow/i)
+    },
+  )
+
+  it('开着时 / 读成功过以后再读失败：标题照旧，说明仍提「关注」', async () => {
+    vi.mocked(listFollows).mockResolvedValue(follows('林一'))
+    await open()
+    vi.mocked(listFollows).mockResolvedValue(refused(500))
+    await click('删除我的数据')
+    await click('确认删除')
+
+    expect(titles()).toEqual(['我的收藏', '我关注的人', '我的数据'])
+    expect(dataSection()).toContain('点赞、收藏、关注和昵称可以导出')
+  })
+
+  it.each([
+    [
+      'zh',
+      '你点赞、收藏或关注后，博客会保存账号编号、点赞、收藏、关注和昵称。点赞、收藏、关注和昵称可以导出成一个 JSON 文件，也可以把这些数据全部删除。',
+    ],
+    [
+      'en',
+      'Once you like or favorite a post or follow an author, the blog keeps your account ID, likes, favorites, follows and nickname. You can export your likes, favorites, follows and nickname as a JSON file, or delete all of it.',
+    ],
+  ] as const)('开着时 / 数据说明也说到只关注过人的读者（%s）', async (lang, about) => {
+    vi.mocked(listFollows).mockResolvedValue(follows('林一'))
+    await open(undefined, lang)
+
+    expect(screen.getByText(about)).toBeInTheDocument()
+  })
+
   it('没确认登录之前不读取', async () => {
     vi.mocked(listMyFavorites).mockReturnValue(new Promise(() => {}) as never)
     await open()

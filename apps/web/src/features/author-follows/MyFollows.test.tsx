@@ -43,10 +43,10 @@ function later() {
 const onRead = vi.fn()
 const onSignedOut = vi.fn()
 
-async function open(lang: Lang = 'zh') {
+async function open(lang: Lang = 'zh', on = false) {
   const view = render(
     <LanguageProvider initialLang={lang}>
-      <MyFollows onRead={onRead} onSignedOut={onSignedOut} />
+      <MyFollows on={on} onRead={onRead} onSignedOut={onSignedOut} />
     </LanguageProvider>,
   )
   await act(async () => {})
@@ -156,14 +156,26 @@ describe('管理关注的人', () => {
     expect(screen.queryByText('没有保存成功')).toBeNull()
   })
 
-  it('读取失败 / 「暂时读不出来」与「重试」', async () => {
+  it('读取失败 / 没读成功过：只写「暂时读不出来」与「重试」，焦点留在这一段', async () => {
     read.mockResolvedValueOnce(refused(500))
-    await open()
+    const view = await open()
 
+    expect(view.container.textContent).toBe('暂时读不出来重试')
+    expect(onRead).not.toHaveBeenCalled()
+    await click(screen.getByRole('button', { name: '重试' }))
+    expect(names()).toEqual(['林一', 'curry'])
+    expect(view.container.querySelector('section')).toHaveFocus()
+    expect(onRead).toHaveBeenCalledExactlyOnceWith(true)
+  })
+
+  it('读取失败 / 读成功过以后再读失败：标题照旧', async () => {
+    read.mockResolvedValueOnce(refused(500))
+    await open('zh', true)
+
+    expect(heading()).toHaveTextContent('我关注的人')
     expect(screen.getByText('暂时读不出来')).toBeInTheDocument()
     expect(screen.queryByText('还没有关注的人')).toBeNull()
     await click(screen.getByRole('button', { name: '重试' }))
-    expect(names()).toEqual(['林一', 'curry'])
     expect(heading()).toHaveFocus()
   })
 
