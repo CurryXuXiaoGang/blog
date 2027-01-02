@@ -2,7 +2,7 @@
 
 ## 0. 开工对齐
 
-- [ ] 0.1 确认前置已归档，MODIFIED 以最新主规格为底，迁移接在 main 最后一个后面（Req: 账号注销后清除数据；Verify: `openspec validate add-author-follows --strict` 与逐条 diff）
+- [x] 0.1 确认前置已归档，MODIFIED 以最新主规格为底，迁移接在 main 最后一个后面（Req: 账号注销后清除数据；Verify: `openspec validate add-author-follows --strict` 与逐条 diff）——归档时复查：add-post-rankings、add-article-sidebar 已归档；MODIFIED 与主规格逐条比过；迁移接在 0021 后。add-post-covers（PR 67）还没合，推送前再核对迁移号与 `withCovers`
 
 ## 1. 存储与接口
 
