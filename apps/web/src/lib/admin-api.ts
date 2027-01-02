@@ -83,6 +83,8 @@ export type AdminFailure =
         /** Somebody else holds the writer or the post; over soon. */
         | 'writer_leaving'
         | 'review_busy'
+        /** The writer changed the profile the site owner read, or has none to publish under. */
+        | 'profile_changed'
         | 'not_restorable'
     }
   /** A new draft past the number an invited writer may keep. */
@@ -95,6 +97,8 @@ export type AdminFailure =
   | { kind: 'pending_limit'; limit: number }
   /** A submission past the number counted within 24 hours of the first one. */
   | { kind: 'submit_limit'; limit: number; until?: number }
+  /** A change of the profile past the number counted within 24 hours of the first one. */
+  | { kind: 'profile_limit'; limit: number; until?: number }
   /** An upload or restore refused for a reason the author gets to see, as the API's code. */
   | { kind: 'refused'; code: string; params?: Record<string, number>; stops?: boolean }
   | { kind: 'server'; status: number }
@@ -120,6 +124,9 @@ export type PostInputFields = Omit<PostFields, Later> & Partial<Pick<PostFields,
 
 /** What an answer from an older API lacks, it does not say: that is not the same as blank. */
 export type AdminPost = Omit<ApiPost, Later | 'review'> & Partial<Pick<ApiPost, Later | 'review'>>
+
+/** The same of a submission: an API from before profiles were approved says nothing of them. */
+export type SubmittedPost = Omit<ReviewDetail, 'profile'> & Partial<Pick<ReviewDetail, 'profile'>>
 
 /** What the generated client resolves to; without a response the request got no answer. */
 type Outcome<T> = { data?: T; error?: unknown; response?: Response }
@@ -161,6 +168,9 @@ function classify(status: number, error: unknown, headers: Headers): AdminFailur
     return { kind: code }
   }
   if (status === 409 && code === 'not_restorable') return { kind: code }
+  if (status === 409 && (code === 'profile_changed' || code === 'profile_missing')) {
+    return { kind: code }
+  }
   if (status === 404) {
     if (code === 'not_found' || code === 'profiles_off' || code === 'profile_missing') {
       return { kind: code }
@@ -180,7 +190,8 @@ function classify(status: number, error: unknown, headers: Headers): AdminFailur
     if (code === 'under_review' || code === 'not_under_review') return { kind: code }
     if (code === 'nothing_to_review' || code === 'owner_publishes') return { kind: code }
   }
-  if (status === 429 && code === 'submit_limit' && params?.limit !== undefined) {
+  const daily = code === 'submit_limit' || code === 'profile_limit'
+  if (status === 429 && daily && params?.limit !== undefined) {
     const wait = problem.retryAfterSeconds
     return { kind: code, limit: params.limit, ...(wait && { until: Date.now() + wait * 1000 }) }
   }
@@ -290,10 +301,17 @@ export function createAdminApi(authUrl: string) {
     reviews: (page: number) =>
       call<PendingReviewPage>(() => listReviews({ ...options(), query: { page, page_size: 10 } })),
     review: (id: string) =>
-      call<ReviewDetail>(() => getReview({ ...options(), path: { submission_id: id } })),
+      call<SubmittedPost>(() => getReview({ ...options(), path: { submission_id: id } })),
     // A decision waits up to 5 seconds for each lock: longer than the other calls.
-    approve: (id: string) =>
-      call<Approved>(() => approveReview({ ...options(DECISION_MS), path: { submission_id: id } })),
+    /** `profileSeen` is `profile.seen` of what the site owner read: nothing else is approved. */
+    approve: (id: string, profileSeen: string) =>
+      call<Approved>(() =>
+        approveReview({
+          ...options(DECISION_MS),
+          path: { submission_id: id },
+          body: { profileSeen },
+        }),
+      ),
     giveBack: (id: string, reason: string) =>
       call<void>(() =>
         returnReview({ ...options(DECISION_MS), path: { submission_id: id }, body: { reason } }),

@@ -27,6 +27,10 @@ const REFUSALS = new Map<string, WriteKey>([
   // what the site owner is told when deciding on a submission
   ['writer_leaving', 'writerLeaving'],
   ['review_busy', 'reviewBusy'],
+  // approving only: a writer's own missing profile is a kind of its own, worded by ProfileForm
+  ['profile_missing', 'writerNoPenName'],
+  ['profile_changed', 'profileChanged'],
+  ['profile_busy', 'profileBusy'],
   ['name_taken', 'nameTaken'],
   ['name_reserved', 'nameReserved'],
   ['name_invalid', 'forbiddenChars'],

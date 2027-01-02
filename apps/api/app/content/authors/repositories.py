@@ -1,14 +1,18 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+import uuid
+from collections.abc import Mapping, Sequence
+from datetime import datetime
 
-from sqlalchemy import Row, Select, func, select, update
+from sqlalchemy import ColumnElement, Row, Select, and_, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer_group
 
 from app.content.authors.models import AuthorProfile
 from app.content.models import Post, PostStatus
 from app.core.db.ownership import same_owner
+from app.core.writers import AuthorAccount
 
 
 def _with_post_counts() -> Select[AuthorProfile, int]:
@@ -39,7 +43,13 @@ async def list_published_authors(session: AsyncSession) -> Sequence[Row[AuthorPr
 
 
 async def find_author(session: AsyncSession, handle: str) -> Row[AuthorProfile, int] | None:
-    statement = _with_post_counts().where(AuthorProfile.handle == handle)
+    """None also for a writer with no published post: their page opens with their first one."""
+    statement = (
+        _with_post_counts()
+        .where(AuthorProfile.handle == handle)
+        # the site owner's page is there with no post at all
+        .having(or_(AuthorProfile.user_id.is_(None), func.count(Post.id) > 0))
+    )
     return (await session.execute(statement)).one_or_none()
 
 
@@ -49,17 +59,89 @@ async def find_profile(session: AsyncSession, user_id: str | None) -> AuthorProf
     return await session.scalar(statement)
 
 
-async def update_profile(
-    session: AsyncSession, user_id: str | None, *, name: str, bio: str
-) -> None:
-    await session.execute(
-        update(AuthorProfile)
+async def find_own_profile(
+    session: AsyncSession, user_id: str | None, *, lock: bool = False
+) -> AuthorProfile | None:
+    """With what waits for the site owner, as the row is now; `lock` holds the row until the
+    transaction ends."""
+    statement = (
+        select(AuthorProfile)
         .where(AuthorProfile.user_id.is_not_distinct_from(user_id))
-        .values(name=name, bio=bio)
+        .options(undefer_group("proposal"))
+        .execution_options(populate_existing=True)
     )
+    return await session.scalar(statement.with_for_update() if lock else statement)
+
+
+async def find_profile_by_id(
+    session: AsyncSession, profile_id: uuid.UUID, *, lock: bool = False
+) -> AuthorProfile | None:
+    """As `find_own_profile`, by the id the site owner knows a profile by."""
+    statement = (
+        select(AuthorProfile)
+        .where(AuthorProfile.id == profile_id)
+        .options(undefer_group("proposal"))
+        .execution_options(populate_existing=True)
+    )
+    return await session.scalar(statement.with_for_update() if lock else statement)
+
+
+def _waits_for_the_owner() -> ColumnElement[bool]:
+    """A proposal that waits, of a writer still listed: taking somebody off the list by hand
+    leaves their profile behind, and nobody could decide on it."""
+    return and_(
+        AuthorProfile.proposed_at.is_not(None),
+        AuthorProfile.user_id.in_(select(AuthorAccount.user_id)),
+    )
+
+
+async def count_proposals(session: AsyncSession) -> int:
+    statement = select(func.count()).select_from(AuthorProfile).where(_waits_for_the_owner())
+    return (await session.execute(statement)).scalar_one()
+
+
+async def list_proposals(
+    session: AsyncSession, *, offset: int, limit: int
+) -> Sequence[AuthorProfile]:
+    """First proposed first."""
+    statement = (
+        select(AuthorProfile)
+        .where(_waits_for_the_owner())
+        .options(undefer_group("proposal"))
+        .order_by(AuthorProfile.proposed_at, AuthorProfile.id)
+        .offset(offset)
+        .limit(limit)
+    )
+    return (await session.scalars(statement)).all()
+
+
+async def has_been_published(session: AsyncSession, user_id: str) -> bool:
+    """Whether any post of the writer's was ever public, whatever became of it (design D2)."""
+    return bool(await session.scalar(select(exists().where(Post.user_id == user_id))))
+
+
+async def update_profile(
+    session: AsyncSession, profile_id: uuid.UUID, values: Mapping[str, str | datetime | None]
+) -> None:
+    statement = update(AuthorProfile).where(AuthorProfile.id == profile_id)
+    await session.execute(statement.values(dict(values)))
+
+
+async def names_of_others(session: AsyncSession, profile_id: uuid.UUID) -> Sequence[str]:
+    """The public and the waiting pen names of every other profile, the site owner's included."""
+    # by profile id: the owner's account id is NULL, which no `user_id != ...` matches
+    others = AuthorProfile.id != profile_id
+    statement = select(AuthorProfile.name).where(others)
+    waiting = select(AuthorProfile.proposed_name).where(
+        others, AuthorProfile.proposed_at.is_not(None)
+    )
+    return (await session.scalars(statement.union_all(waiting))).all()
 
 
 def is_name_conflict(error: IntegrityError) -> bool:
     """Whether another author has the name; no other integrity error means that."""
     diagnostics = getattr(error.orig, "diag", None)
-    return getattr(diagnostics, "constraint_name", None) == "uq_author_profiles_lower_name"
+    return getattr(diagnostics, "constraint_name", None) in (
+        "uq_author_profiles_lower_name",
+        "uq_author_profiles_lower_proposed_name",
+    )
