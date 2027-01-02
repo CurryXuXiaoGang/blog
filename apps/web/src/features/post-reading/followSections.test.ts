@@ -11,6 +11,10 @@ const HEAD = 50
 
 let stop: () => void
 let scrollY: number
+/** How far the page can be scrolled; as good as without end unless a test says so. */
+let pageEnd: number
+/** How high the list is under the title row. */
+let listHeight: number
 let frames: Map<number, FrameRequestCallback>
 /** How often the place of the first heading was asked for: once in each pass. */
 let passes: number
@@ -34,6 +38,13 @@ function page(count = SECTIONS.length) {
       return rect(100 + i * GAP - scrollY, 30)
     }
   })
+  Object.defineProperties(scrollBox(), {
+    clientHeight: { get: () => BOX.height },
+    scrollHeight: {
+      get: () => Math.max(BOX.height, HEAD + (aside().open ? listHeight : 0)),
+    },
+  })
+  listHeight = count * ITEM
   scrollBox().getBoundingClientRect = () => rect(BOX.top, BOX.height)
   aside().querySelector('summary')!.getBoundingClientRect = () => rect(BOX.top, HEAD)
   aside()
@@ -56,6 +67,19 @@ function scrollTo(y: number) {
   frame()
 }
 
+/** Presses an item as the browser does: the page jumps to its section, as far as it can. */
+function press(index: number, init: MouseEventInit = {}) {
+  const link = aside().querySelectorAll('a')[index]!
+  // Following a link is not what jsdom does.
+  link.addEventListener('click', (event) => event.preventDefault(), { once: true })
+  link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...init }))
+  if (init.ctrlKey || init.metaKey || init.shiftKey) return frame()
+  const to = Math.min(100 + index * GAP, pageEnd)
+  // Where it already stands, the page does not move and says nothing.
+  if (to === scrollY) return frame()
+  scrollTo(to)
+}
+
 /** The current items of each copy. */
 const current = () =>
   [...document.querySelectorAll('[data-toc]')].map((toc) =>
@@ -67,6 +91,7 @@ const both = (name: string) => [[`${name}:location`], [`${name}:location`]]
 
 beforeEach(() => {
   scrollY = 0
+  pageEnd = 1e6
   passes = 0
   frames = new Map()
   let id = 0
@@ -75,12 +100,17 @@ beforeEach(() => {
     return id
   })
   vi.stubGlobal('cancelAnimationFrame', (frameId: number) => frames.delete(frameId))
+  vi.spyOn(window, 'scrollY', 'get').mockImplementation(() => scrollY)
+  vi.spyOn(document.documentElement, 'scrollHeight', 'get').mockImplementation(
+    () => pageEnd + innerHeight,
+  )
   page()
 })
 
 afterEach(() => {
   stop()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   document.body.innerHTML = ''
 })
 
@@ -106,11 +136,77 @@ describe('文章目录 / 看到哪一节就标哪一节', () => {
     expect(current()).toEqual(both('二、力气用多大'))
   })
 
-  it('末节很短、滚到底也越不过那条线：标上一节', () => {
+  it('末节很短、滚到底也越不过那条线：标最后一节', () => {
+    pageEnd = 1700
     stop = followSections()
-    scrollTo(2000)
+    scrollTo(1698)
+    expect(current()).toEqual(both('三、怎么办'))
+    // Not quite at the end, as the page is measured in whole pixels.
+    scrollTo(1699)
+    expect(current()).toEqual(both('小结'))
+  })
+
+  it('一屏就放得下、没滚过：没有当前项', () => {
+    pageEnd = 0
+    stop = followSections()
+    expect(current()).toEqual([[], []])
+  })
+
+  it('点了哪一项就标哪一项，跳不到它的标题也一样；读者再滚才按平常的规则', () => {
+    pageEnd = 1000
+    stop = followSections()
+    press(4)
+    expect(scrollY).toBe(1000)
+    expect(current()).toEqual(both('小结'))
+    // The page is at its end already, and stays there.
+    press(3)
+    expect(current()).toEqual(both('三、怎么办'))
+    press(2)
+    expect(current()).toEqual(both('二、力气用多大'))
+
+    scrollTo(700)
+    expect(current()).toEqual(both('一、先找到把手'))
+    // What was asked for is over, also when the page comes back to the same place.
+    scrollTo(1000)
+    expect(current()).toEqual(both('小结'))
+  })
+
+  it('点正好停着的那一项、一屏放得下的文章里的一项：页面不动也标它', () => {
+    stop = followSections()
+    scrollTo(600)
+    press(1)
+    expect(current()).toEqual(both('一、先找到把手'))
+
+    stop()
+    page()
+    scrollY = 0
+    pageEnd = 0
+    stop = followSections()
+    press(3)
     expect(current()).toEqual(both('三、怎么办'))
   })
+
+  it('点了以后改变窗口大小：页面被动地挪了，仍标点的那一项', () => {
+    pageEnd = 1000
+    stop = followSections()
+    press(3)
+    pageEnd = 1200
+    scrollY = 1100
+    window.dispatchEvent(new Event('resize'))
+    window.dispatchEvent(new Event('scroll'))
+    frame()
+    expect(current()).toEqual(both('三、怎么办'))
+  })
+
+  it.each([{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }])(
+    '带 %o 的点击是开新标签页：不标',
+    (init) => {
+      stop = followSections()
+      scrollTo(600)
+      press(3, init)
+      expect(current()).toEqual(both('一、先找到把手'))
+    },
+  )
 
   it('一帧内多次滚动只算一次；改变窗口大小也会重算', () => {
     stop = followSections()
@@ -190,6 +286,38 @@ describe('文章目录 / 很长的目录', () => {
     link.blur()
     scrollTo(GAP + 5)
     expect(inBox(1)).toBe(true)
+  })
+
+  it('目录滚到头以后，页面不跟着滚：比框高时才有标记，收起、展开、改窗口大小后重算', () => {
+    const marked = () => scrollBox().hasAttribute('data-overflowing')
+    stop = followSections()
+    expect(marked()).toBe(false)
+    stop()
+
+    page(40)
+    stop = followSections()
+    expect(marked()).toBe(true)
+    const toggle = (open: boolean) => {
+      aside().open = open
+      aside().dispatchEvent(new Event('toggle'))
+      frame()
+    }
+    toggle(false)
+    expect(marked()).toBe(false)
+    toggle(true)
+    expect(marked()).toBe(true)
+
+    for (const [height, expected] of [
+      [BOX.height - HEAD, false],
+      [BOX.height - HEAD + 1, true],
+    ] as const) {
+      listHeight = height
+      window.dispatchEvent(new Event('resize'))
+      frame()
+      expect(marked()).toBe(expected)
+    }
+    stop()
+    expect(marked()).toBe(false)
   })
 
   it('收起时滚动不动目录框，展开后当前项在框里', () => {

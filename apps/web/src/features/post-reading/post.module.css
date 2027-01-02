@@ -619,6 +619,11 @@
     );
   }
 
+  /* Set by the script, while there is more in the box than it shows. */
+  .tocAside[data-overflowing] {
+    overscroll-behavior: contain;
+  }
+
   /* Stays at the top of the box. It covers the box's own padding, and above the marks of the
      items, so that nothing shows around it while the list scrolls under it. */
   .tocAside .tocTitle {

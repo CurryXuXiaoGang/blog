@@ -664,6 +664,111 @@ test('文章目录 / 很长的目录：用 Tab、Shift+Tab 走到的项不被标
   }
 })
 
+const overToc = async (page: Page) => {
+  const { x, y, width } = await box(toc(page))
+  await page.mouse.move(x + width / 2, y + 100)
+}
+const scrollYOf = (page: Page) => page.evaluate(() => window.scrollY)
+
+test('文章目录 / 很长的目录：用滚轮把目录滚到头以后，页面不跟着滚', async ({ page }) => {
+  seed({ body: MANY })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/posts/a/')
+  // The script is here once it has marked something.
+  await scrollToHeading(page, '第 1 节')
+  await expect(currentItem(page)).toHaveText(['第 1 节'])
+  const pageAt = await scrollYOf(page)
+
+  await overToc(page)
+  const left = () => toc(page).evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)
+  await page.mouse.wheel(0, 5000)
+  await expect.poll(left).toBeLessThanOrEqual(1)
+  // A browser keeps one turn of the wheel with the box it began in; these are turns of their own.
+  for (let i = 0; i < 3; i++) {
+    await page.waitForTimeout(700)
+    await page.mouse.wheel(0, 300)
+  }
+  await page.waitForTimeout(300)
+  expect(await scrollYOf(page)).toBe(pageAt)
+})
+
+test('文章目录 / 收起：短目录与收起的长目录上滚动滚轮，页面照样滚', async ({ page }) => {
+  seed()
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/posts/a/')
+  await scrollToHeading(page, '第一节')
+  await expect(currentItem(page)).toHaveText(['第一节'])
+  let pageAt = await scrollYOf(page)
+  await overToc(page)
+  await page.mouse.wheel(0, 300)
+  await expect.poll(() => scrollYOf(page)).toBeGreaterThan(pageAt)
+
+  clearPosts()
+  clearAuthors()
+  seed({ body: MANY })
+  await page.goto('/posts/a/')
+  await scrollToHeading(page, '第 1 节')
+  await expect(currentItem(page)).toHaveText(['第 1 节'])
+  await titleRow(page).click()
+  await expect(tocLinks(page)).toHaveCount(0)
+  await twoFrames(page)
+  pageAt = await scrollYOf(page)
+  await titleRow(page).hover()
+  await page.mouse.wheel(0, 300)
+  await expect.poll(() => scrollYOf(page)).toBeGreaterThan(pageAt)
+})
+
+/** Two sections so short that neither can reach the top of the screen. */
+const SHORT_END = `${FIVE}## 倒数第二节\n\n一句话。\n\n## 最后一节\n\n一句话。`
+
+for (const height of [800, 1400]) {
+  test(`文章目录 / 末尾很短的一节：点哪一项标哪一项，滚到底标最后一节 — 高 ${height}px`, async ({
+    page,
+  }) => {
+    seed({ body: SHORT_END })
+    await page.setViewportSize({ width: 1280, height })
+    await page.goto('/posts/a/')
+    // Both copies, the one this width hides too.
+    const marked = page.locator('main [data-toc] [aria-current="location"]')
+    const expectMarked = (name: string) => expect(marked).toHaveText([name, name])
+    const toEnd = () =>
+      page.evaluate(() => document.documentElement.scrollHeight - innerHeight - scrollY)
+    await scrollToHeading(page, '第一节')
+    await expectMarked('第一节')
+
+    await tocLinks(page).last().click()
+    await expectMarked('最后一节')
+    expect(await toEnd()).toBeLessThanOrEqual(1)
+    const end = await scrollYOf(page)
+    await tocLinks(page).nth(-2).click()
+    await expectMarked('倒数第二节')
+    expect(await scrollYOf(page)).toBe(end)
+    await tocLinks(page).last().focus()
+    await page.keyboard.press('Enter')
+    await expectMarked('最后一节')
+    await tocLinks(page).nth(-2).click()
+    await expectMarked('倒数第二节')
+
+    // The reader scrolls up a screen: the last heading above the line, as ever.
+    const { x, width } = await box(body(page))
+    await page.mouse.move(x + width / 2, height / 2)
+    await page.mouse.wheel(0, -height)
+    await expect.poll(() => scrollYOf(page)).toBe(end - height)
+    await twoFrames(page)
+    const above = await body(page)
+      .locator('h2')
+      .evaluateAll((all) =>
+        all.filter((el) => el.getBoundingClientRect().top < 96).map((el) => el.textContent ?? ''),
+      )
+    expect(above.length).toBeGreaterThan(0)
+    await expectMarked(above.at(-1)!)
+
+    await page.mouse.wheel(0, 2 * height)
+    await expect.poll(toEnd).toBeLessThanOrEqual(1)
+    await expectMarked('最后一节')
+  })
+}
+
 test('文章目录 / 很长的目录：第 35 项在目录框里看得见，页面没有被带着滚', async ({ page }) => {
   seed({ body: MANY })
   await page.setViewportSize({ width: 1280, height: 800 })
