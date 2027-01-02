@@ -14,6 +14,7 @@ import httpx
 import jwt
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.interactions.models import PostFavorite, PostLike, PostViewCount, SiteViewDay
@@ -42,11 +43,12 @@ _OTHER_KEY, _ = make_keypair("admin")
 _NOW = datetime(2027, 1, 9, 16, 30, tzinfo=UTC)
 _TODAY = date(2027, 1, 10)
 _AT = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
-# the three endpoints, each with a request it accepts
+# every endpoint, each with a request it accepts
 _REQUESTS: list[tuple[str, str, dict[str, Any] | None]] = [
     ("GET", f"{_BASE}/overview", None),
     ("POST", f"{_BASE}/users", {"ids": [WRITER]}),
     ("POST", f"{_BASE}/user", {"id": WRITER}),
+    ("GET", f"{_BASE}/todo", None),
 ]
 
 
@@ -103,7 +105,7 @@ async def test_只认站长查询令牌__合格令牌(postgres_url: str) -> None
     async with _console(postgres_url, _app(postgres_url)) as client:
         answers = await _answers(client, _bearer())
 
-    assert [a.status_code for a in answers] == [200, 200, 200], [a.text for a in answers]
+    assert [a.status_code for a in answers] == [200] * 4, [a.text for a in answers]
 
 
 # builds the Authorization header of each refused request; tokens are signed when the case runs
@@ -144,7 +146,7 @@ async def test_只认站长查询令牌__令牌不合格_不读Cookie(postgres_u
     async with _console(postgres_url, _app(postgres_url)) as client:
         answers = await _answers(client, {"Cookie": f"cx_access={_query_token()}"})
 
-    assert [a.status_code for a in answers] == [401] * 3
+    assert [a.status_code for a in answers] == [401] * 4
 
 
 @pytest.mark.parametrize("path", ["/users", "/user"])
@@ -168,7 +170,7 @@ async def test_只认站长查询令牌__不是站长(postgres_url: str, case: s
     async with _console(postgres_url, app) as client:
         answers = await _answers(client, _bearer(_query_token(sub=sub)))
 
-    assert [a.status_code for a in answers] == [403] * 3
+    assert [a.status_code for a in answers] == [403] * 4
     assert {a.json()["code"] for a in answers} == {"not_owner"}
 
 
@@ -184,7 +186,7 @@ async def test_只认站长查询令牌__取不到公钥(postgres_url: str) -> N
         app.state.token_verifier.http = keys
         answers = await _answers(client, _bearer())
 
-    assert [a.status_code for a in answers] == [503] * 3
+    assert [a.status_code for a in answers] == [503] * 4
     assert {a.json()["code"] for a in answers} == {"auth_unavailable"}
     assert all("no-store" in a.headers["cache-control"] for a in answers)
 
@@ -215,7 +217,7 @@ async def test_站长接口不缓存不记内容__响应头(postgres_url: str) -
             await client.get(f"{_BASE}/nothing", headers=_bearer()),
         ]
 
-    assert [a.status_code for a in answers] == [200] * 3 + [401] * 3 + [403] * 3 + [400, 404]
+    assert [a.status_code for a in answers] == [200] * 4 + [401] * 4 + [403] * 4 + [400, 404]
     assert all("no-store" in a.headers["cache-control"] for a in answers)
 
 
@@ -228,7 +230,7 @@ async def test_站长接口不缓存不记内容__日志(
         answers = await _answers(client, _bearer(query))
         await client.post(f"{_BASE}/users", json={"ids": [WRITER] * 51}, headers=_bearer(query))
 
-    assert [a.status_code for a in answers] == [200] * 3
+    assert [a.status_code for a in answers] == [200] * 4
     logged = caplog.text + "".join(str(vars(record)) for record in caplog.records)
     for secret in (WRITER, AUTHOR, query, *query.split(".")):
         assert secret not in logged
@@ -341,8 +343,8 @@ async def test_全站阅读统计__开关关闭(postgres_url: str) -> None:
     async with _console(postgres_url, app) as client:
         answers = await _answers(client, _bearer())
 
-    # the other two endpoints do not depend on it
-    assert [a.status_code for a in answers] == [404, 200, 200]
+    # the other endpoints do not depend on it
+    assert [a.status_code for a in answers] == [404, 200, 200, 200]
 
 
 async def _react(
@@ -577,3 +579,108 @@ async def test_收藏只有本人可见__站长只看到合计(
     for told in (one.text, many.text):
         for which in ("liked-slug", "kept-slug", "点赞的标题", "收藏的标题", str(kept.id)):
             assert which not in told
+
+
+async def _todo(postgres_url: str) -> dict[str, Any]:
+    answer = await _ask(postgres_url, "GET", "/todo")
+    assert answer.status_code == 200, answer.text
+    body: dict[str, Any] = answer.json()
+    return body
+
+
+async def test_总后台读等待审核的内容__有等待审核的文章(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    await add_writer(db_session, WRITER_B)
+    await make_profile(db_session, "yi", "乙的笔名", user_id=WRITER_B, bio="乙的简介")
+    # the owner's profile has no account either, and must not stand in for a missing one
+    await make_profile(db_session, "curry", "站长笔名", user_id=None)
+    published = await make_post(db_session, "edited", published_at=_AT, user_id=WRITER_B)
+    copy = PostWorkingCopy(
+        id=published.id,
+        user_id=WRITER_B,
+        slug="edited",
+        title=" 改过的 ",
+        summary="摘要甲",
+        body_markdown="正文甲",
+    )
+    db_session.add(copy)
+    await db_session.flush()
+    later = PostReview(
+        post_id=copy.id,
+        user_id=WRITER_B,
+        submission_id=uuid.uuid4(),
+        state="pending",
+        version=1,
+        submitted_at=_AT + timedelta(hours=1),
+    )
+    db_session.add(later)
+    await db_session.commit()
+    await _post_for_review(db_session, "new", state="pending", at=_AT)
+    await _post_for_review(db_session, "draft", state=None, at=_AT)
+    await _post_for_review(db_session, "back", state="returned", at=_AT)
+    await _post_for_review(db_session, "moved", state="pending", at=_AT, version=7)
+    first = await db_session.scalar(
+        select(PostReview.submission_id)
+        .join(PostWorkingCopy, PostWorkingCopy.id == PostReview.post_id)
+        .where(PostWorkingCopy.slug == "new")
+    )
+
+    answer = await _ask(postgres_url, "GET", "/todo")
+
+    assert answer.status_code == 200, answer.text
+    assert answer.json() == {
+        "posts": [
+            {
+                "id": str(first),
+                "title": "new标题",
+                "penName": "未署名",
+                "submittedAt": "2026-12-01T08:00:00Z",
+                "isUpdate": False,
+            },
+            {
+                "id": str(later.submission_id),
+                "title": "改过的",
+                "penName": "乙的笔名",
+                "submittedAt": "2026-12-01T09:00:00Z",
+                "isUpdate": True,
+            },
+        ],
+        "postsTotal": 2,
+        "profiles": [],
+        "profilesTotal": 0,
+    }
+    for told in (WRITER, WRITER_B, "摘要", "正文", "乙的简介"):
+        assert told not in answer.text
+
+
+async def test_总后台读等待审核的内容__没有等待审核的(postgres_url: str) -> None:
+    assert await _todo(postgres_url) == {
+        "posts": [],
+        "postsTotal": 0,
+        "profiles": [],
+        "profilesTotal": 0,
+    }
+
+
+async def test_总后台读等待审核的内容__超过50篇(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    for number in reversed(range(51)):  # stored newest first, listed oldest first
+        at = _AT + timedelta(minutes=number)
+        await _post_for_review(db_session, f"p{number}", state="pending", at=at)
+
+    body = await _todo(postgres_url)
+
+    assert [post["title"] for post in body["posts"]] == [f"p{n}标题" for n in range(50)]
+    assert body["postsTotal"] == 51
+
+
+async def test_总后台读等待审核的内容__拿错凭证(postgres_url: str) -> None:
+    async with _console(postgres_url, _app(postgres_url)) as client:
+        answer = await client.get(f"{_BASE}/todo", headers={"Cookie": f"cx_access={token()}"})
+
+    assert answer.status_code == 401
+    assert answer.json()["code"] == "unauthenticated"

@@ -129,7 +129,7 @@
 - **THEN** 两个响应都是 200
 
 ### Requirement: 只在需要身份的接口读取登录 Cookie
-博客服务器 MUST 只在处理 /api/v1/admin/ 与 /api/v1/me/ 下的请求时读取 cx_access；后者不要求两步验证。它处理首页、文章页与公开接口时 MUST NOT 读取它、MUST NOT 因它改变响应，也 MUST NOT 为它调用登录服务；文章页 MUST NOT 显示编辑入口。
+博客服务器 MUST 只在处理 /api/v1/admin/ 与 /api/v1/me/ 下的请求时读取 cx_access；后者不要求两步验证。另有一处：打开 /write/admin 及其下的页面时，站点 MUST 只把 cx_access 转给博客后端问「是不是站长」，MUST NOT 记录或保存它。它处理首页、文章页与公开接口时 MUST NOT 读取它、MUST NOT 因它改变响应，也 MUST NOT 为它调用登录服务；文章页 MUST NOT 显示编辑入口。
 
 #### Scenario: 作者带登录状态看文章
 - **GIVEN** 请求带作者的有效 cx_access
@@ -149,6 +149,11 @@
 #### Scenario: 读者接口的响应不被缓存
 - **WHEN** 请求任一 /api/v1/me/ 接口
 - **THEN** 响应带 Cache-Control private, no-store
+
+#### Scenario: 打开后台页面
+- **GIVEN** 日志级别为 DEBUG
+- **WHEN** 带有效 cx_access 打开 /write/admin
+- **THEN** 站点与后端的日志里都找不到该令牌
 
 ### Requirement: 登录凭据与账号编号不外泄
 访问令牌 MUST NOT 出现在博客的日志、数据库、错误响应、公开仓库与发布流水线输出中。账号编号同样 MUST NOT 出现在这些地方，例外只有数据库里的读者数据与本人的数据导出，以及数据库里的已注销标记、受邀作者的内容归属与作者名单。站长的账号编号 MUST NOT 写进内容归属与作者名单。
