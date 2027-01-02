@@ -112,6 +112,29 @@ GitHub（来源：派活方记录）：PR 55 在 `fb1361a4` 上 make-check、e2e
 - `vitest run src/e2e-auth.test.ts`：去掉重发时 6 failed、2 passed（通过的是「非 2xx 不重发」「别的错误不重发」）；加上后 8 passed。本机没有跑 e2e。
 - 没有改或删现有断言。
 
+### 同意那一行的点击范围与截图（design D48）
+
+端到端只跑 `make e2e E2E_ARGS="e2e/open-writing.spec.ts"`，本机；每次开始前确认一分钟内没有别人的 e2e、五个端口没有监听、没有 curryxu-e2e 容器。
+
+| 次 | 页面代码 | 结果 |
+|---|---|---|
+| 先红 | 未改 | 30 passed、6 failed：新加的六条（320、390、1280，中英文）。链接高 18px（要 44；1280 要 24） |
+| 第二次 | 链接用 `inline-flex` | 27 passed、9 failed：勾选框的可访问名称多出空格（两条现有用例找不到它）；英文 370 到 373px 逗号落到行首 |
+| 第三次 | 链接用 `::after` | 勾选框名称同样多出空格，已停用这个做法（另用静态页在无头 Chromium 里比过：`::after` 多空格，行内留白不多） |
+| 最后 | 行内上下留白 | 36 passed |
+
+量到的链接范围（宽×高，px）：320 与 390 下「作者守则」等 60×50，英文 118×50、115×50、95×50；1280 下高 26。用例还查：范围中心与四角点下去打开链接且不勾选、三个链接互不重叠、勾选框与句子其余各段能勾能取消、320 到 430px 逐像素没有标点落在行首、无横向滚动、axe 无 serious / critical。`https://curryxu.com/**` 由用例在本机答复。
+
+同一次运行还通过：填错时「地址格式不对…」与下面的要求都看得见、要求在错误之下；被停写中英文 390 与 1280。
+
+截图 12 张（`.superpowers/shots/open-writing-{start,start-errors,stopped}-{zh,en}-{phone,desktop}.png`）由最后一次运行拍出并逐张看过：文字是新的，没有漏翻、挤在一起或横向滚动。被停写一组用示例账号往 `writing_stops` 插一行。390px 下英文的停写时间在日期的连字符处折行。
+
+收尾检查：`tsc --noEmit`、`eslint .`、`prettier --check .` 通过；`vitest run src/features/open-writing src/features/post-authoring src/app src/proxy.test.ts --maxWorkers=2` 56 文件 2899 passed；`openspec validate add-open-writing --strict` valid。后端没改，没有跑 ruff、mypy。
+
+有几条用例直接用 `request.get` 取 `/e2e/token`（admin-api、account-events、write-access、write-list、write-entry、reviews.ts），不经过 `call`，连接断开时不会重发。
+
+响应头（C）：design D46 接受两页多出的改写标记；试过的做法与逐项比较见提交 `3af57cf3` 的 D46。
+
 ### 改了的现有测试
 
 开关开着才能让名单里的作者写，所以这些文件改用「开放写作已生效」的应用（design D22）：test_admin_access、test_admin_ownership、test_admin_posts、test_admin_publish、test_author_profiles、test_credential_privacy、test_author_leave、test_review_submit、test_review_locks、test_review_privacy、test_review_account_deleted、test_author_export、test_media_upload、test_media_library、test_agent_drafts、test_media_in_flight（test_account_places、test_request_bodies、test_leave_while_busy、test_review_while_busy 共用它的应用）、test_post_schema。
@@ -122,6 +145,8 @@ GitHub（来源：派活方记录）：PR 55 在 `fb1361a4` 上 make-check、e2e
 - 前提改了、断言没改：test_request_bodies 两条（没过两步验证的改用站长；陌生人那次关上开关）、test_admin_access「被拒绝的请求不计」。
 - 订阅源的固定文字（Task 10）：test_feeds_api、test_author_leave、test_byline_join 里订阅源的断言换成中英文写在一起的值；JSON 署名的断言不动。
 - 打补丁的函数名 `is_listed` 换成 `find_writer`。
+- 网页文字（A，提交 `7df0c994`）换掉的旧文字，断言没有放宽或删除：StartForm.test.tsx 的说明与地址提示（中英文）、「不填就提交」和「不合格」里的 `handle_invalid` 文字、「打开时不能填」里的停写标题；AuthNotice.test.tsx 的停写标题（中英文）；Editor.test.tsx 的停写标题（中文）。
+- 点击范围与截图：e2e/open-writing 只加断言和用例；`seed.ts` 的 `clearWriters` 连停写记录一起清。
 
 ### Scenario → 测试
 
@@ -186,5 +211,5 @@ GitHub（来源：派活方记录）：PR 55 在 `fb1361a4` 上 make-check、e2e
 - `add-profile-review` 合入时：`create_profile` 要补笔名的锁与测试。
 - 归档时改 `post-authoring` 的 Purpose（tasks.md Workflow follow-up）。
 - 打开开关前按 design.md「对别人打开开关之前必须做完」逐条核对。
-- 截图：本 worktree 的 `.superpowers/shots/` 有首页、开始写作页、没开始、守则页（390 与 1280，中英文）；停写与关闭两组由页面会话用假后端拍在它自己的目录里。
+- 截图：本 worktree 的 `.superpowers/shots/` 有开始写作、填错、被停写三组（390 与 1280，中英文，文字改后重拍）；首页、没开始、守则页是改文字之前拍的，这三页的文字这次没改；关闭一组由页面会话用假后端拍在它自己的目录里。
 - `9f15bc78` 的提交尾注写的是另一个模型名，没有改写历史。
