@@ -189,3 +189,30 @@ GitHub（PR 65，`75fe2fb2`）：
 | `scripts/e2e.sh`，`open-writing-acceptance`、`blog-admin`（`4ae480b5`，排锁） | `22 passed, 1 skipped` |
 
 整套检查等解完与 `main` 的冲突再跑。
+
+## 再复查：`6b9d1377..4ae480b5`（2027-01-02）
+
+- commit：`4ae480b5`（三个提交）；只看这段改动。复查者没有参与实现，这次是接着上一次复查的会话做的（不是新上下文），没有派子 Agent。
+- 结论：W1–W4、S1、S3 已解决；S2 改了但那条仍是 `fixme`，没运行过；没有发现新的 CRITICAL 或 WARNING。**C1、C2 仍在，现在不能归档。**
+
+| 项 | 结论 | 依据（反证都是临时改实现或配置，跑完已还原） |
+|---|---|---|
+| W1 | 已解决：名单重读后可再点；自己的答复没到时仍锁着 | `profiles.test.tsx` 三条新用例通过；换回 `6b9d1377` 的 `ProfileRow.tsx`，前两条失败；去掉 `answered` 条件，第三条失败 |
+| W2 | 「英文界面看别人的文章」已有直接用例并通过；「从提交到公开」仍随 C1 | 端到端 `open-writing-acceptance.spec.ts:239` 通过 |
+| W3 | 已解决 | `AdminEntry.test.tsx` 中英两组通过；让数字漏掉资料，两组都失败 |
+| W4 | 已解决：中文在前、英文在后，规格、部署手册、逐字断言一致 | `assert_templates.py` 退出码 0；换回旧 `base.yaml` 退出码 1。邮件没有实际发过 |
+| S1 | 已解决 | 两条新用例通过，换回旧 `ProfileRow.tsx` 时失败；笔名至少 1 个字符（`authors/service.py` `_name_error`），指向的那一句不会是空的 |
+| S2 | 注释和查的页面已改；没运行过 | `test.fixme` |
+| S3 | 已解决 | 6 条新用例通过；去掉 `core/admin.py` 的来源检查，6 条都失败 |
+
+安全：这三次提交没有改公开出口、接口鉴权和网址，没有新增外链或 HTML 渲染；邮件说明仍是固定句子。
+
+| 命令（`4ae480b5`） | 结果 |
+|---|---|
+| `vitest run src/features/blog-admin` | 10 个文件 `425 passed` |
+| `tsc --noEmit`、`eslint src e2e`、`prettier --check src e2e`、`ruff check`、`ruff format --check`、`mypy .` | 通过 |
+| pytest：`test_profile_reviews`、`test_profile_proposals`、`test_review_privacy` | `76 passed` |
+| `openspec validate add-profile-review-admin --strict` | 通过 |
+| `scripts/e2e.sh`，`open-writing-acceptance`、`blog-admin`、`profile-review`（先拿 `/tmp/curryxu-full-check.lock` 和 `/tmp/curryxu-e2e.lock`） | `26 passed, 1 skipped`（跳过的是四窗口那条） |
+
+GitHub：`6b9d1377` 的 ci 成功（run 53224727258）。PR 现在和 `main` 冲突，`4ae480b5` 及之后的提交**没有跑任何检查**；整套 `make check`、`make e2e` 没有在这些提交上跑过。
