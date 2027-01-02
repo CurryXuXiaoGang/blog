@@ -262,3 +262,66 @@ GitHub：`6b9d1377` 的 ci 成功（run 53224727258）。PR 现在和 `main` 冲
 - 仍没做（不是偏离，照实留着）：浏览器字号 200% 走查、`prefers-reduced-motion` 实测（没有新增动效）、邮件实际送达。
 
 合入 `18a116fa` 之后本机：`tsc`、`eslint`、`prettier`、`make api-contract`、`assert_templates.py` 通过；网页相关单元测试 85 个文件 `3526 passed`。
+
+## 归档后复查：合并与归档提交（2027-01-02，`cb2d7890`）
+
+- 范围：`29f3db68`、`ed2a5935`，合并 `f293d3da`、`71b6d3a7`（PR 55、62、`main`），并看了归档前的 `18a116fa`（PR 58、44）。复查者没有参与实现，是接着前两次复查的会话做的（不是新上下文），没有派子 Agent。
+- 结论：**CRITICAL 1（C3）/ WARNING 2（W5、W6）/ SUGGESTION 1（S4）。C3 解决前不应合并。** 只记录，没有改实现和测试。
+
+### CRITICAL
+
+- **C3 GitHub 的 `e2e` 在 `cb2d7890` 上失败：`1 failed, 10 skipped, 901 passed`**（run 53249361164）。上面「C1、C2 已关闭」写明整套由归档这次推送的检查验证，「没过就不合并」，现在没过。
+  - 失败的是 `apps/web/e2e/site-icons.spec.ts:86`「文章页与作者主页声明三个图标」：`/authors/icon-writer/` 期望 200，实际 404。
+  - 原因是两边行为撞在一起，文本没有冲突：这个用例来自 `main`（PR 44），造的是一个没有任何文章的作者；`b61cafc8`（随 PR 62 进来，`main` 没有）让这样的主页在第一篇公开之前是 404（`content/authors/repositories.py` 的 `find_author`）。合并保留了产品行为，旧用例没有跟上。
+  - 建议：给这个用例的作者加一篇已公开的文章。不是改回产品行为。
+  - 处理：由 PR 63 的 `5f8b8f80` 解决，整套检查在 `00e303ce` 上全过。
+
+### WARNING
+
+- **W5 PR 又和 `main` 冲突（`mergeStateStatus: DIRTY`）。** 归档之后 `main` 合入了 PR 52（`ce43c7fb`）。GitHub 这样报；本机 `git merge-tree cb2d7890 origin/main` 退出码 0、没有列出冲突文件，两者不一致，原因没有查。解完后整套检查要重跑。
+  - 处理：不单独合并 PR 65，这个冲突不用解。
+- **W6 四窗口用例最后一步的断言是空的：换成作者的窗口也照样通过。** 场景「我的文章」是乙打开 `/write` 看不到甲的文章，用例确实用乙的窗口（`open-writing-acceptance.spec.ts:346-347`），但只断言「看不到标题」，没有先确认列表已经读出来：把这两行换成甲（作者本人，列表里应当有这篇）的窗口，整条仍 `1 passed`。说明这条断言在列表还没渲染时就通过了，证明不了任何事。「我的文章」另有后端用例 `test_文章管理列表__只列自己的`（`test_admin_ownership.py:82`）覆盖。建议：先断言列表或空状态已出现，再断言没有这个标题。
+  - 处理：由 PR 72 解决。
+
+### SUGGESTION
+
+- **S4 四窗口用例只走中文界面。** 它只用 `zh-CN`；英文界面另有「英文界面看别人的文章」一条，文章是直接造的，不经过审核。按场景够用，记一笔。
+
+### 任务 3.1 是否真跑了、断言够不够
+
+- 跑了。`test.fixme` 已去掉。本机在 `cb2d7890` 上单独跑这个文件：`4 passed`（拿 `/tmp/curryxu-full-check.lock`，`e2e.sh` 自己拿 `/tmp/curryxu-e2e.lock`）。GitHub 整套里唯一的失败不是它。
+- 四个窗口是真的四个浏览器上下文（甲、乙、没登录、站长），两位写作者走 `/write/start` 自己开始写作，站长在页面上点「通过并发布」。
+- 通过前：首页、标签列表、标签页、归档、搜索、订阅源都不含文章地址，甲主页和文章页 404。通过后同一批页面（标签列表除外）确实含这个地址，所以通过前的「不含」不是看了空处。乙和没登录的人在首页看到标题、笔名，点笔名到主页看到文章。
+- 不够的地方见 W6。资料的通过与退回在同一文件另外两条（中英文各一，键盘走通过，axe 与三种宽度）。
+
+### 合并取舍
+
+| 项 | 结论 |
+|---|---|
+| `f293d3da`：`app.yaml`、`assert_templates.py` | 两个环境变量都保留（`OPEN_WRITING_ENABLED` 引用参数，`REACTIONS_ENABLED=true`）；`assert_templates.py` 退出码 0 |
+| `f293d3da`、此前几次：接口客户端 | 重新生成，两边的操作和类型都在；GitHub `make-check` 通过（含接口契约） |
+| `71b6d3a7`、`18a116fa` | 没有手工解过的冲突（`git show --remerge-diff` 为空） |
+| 开放写作带来的停写、开关 × 资料审核 | 停写前提交的资料站长仍能处理、开关关着时照常审（`test_open_writing_with_reviews.py`）；资料三个地址在权限表里（`test_open_writing_access.py`） |
+| 主规格 | 归档只改了 4 条要求里要改的句子；`check.sh` `71 passed`。PR 55 头 `fad8d3ec` 与这次归档没有改同名的要求 |
+| 语义冲突 | 发现一处：C3 |
+
+PR 55 在合入时取的是 `9b3d9c04`；之后它又推了提交（并入了 PR 64，头 `fad8d3ec`），**那部分不在本分支里，没有复查**。
+
+### `29f3db68` 与中英文
+
+- 列表里补了「少见文字」提示，和审核页共用 `nameNote`，两样都有时只说混用。英文把 writer 改成 author 两处。
+- 两种语言的文字都在：`messages.ts` 的两张表受类型约束，字表检查 `message-tables.test.ts` 通过，开放写作的两张表已登记。
+- 测试：列表里的「少见文字」提示只有中文用例（`profiles.test.tsx`），英文的同一个键只在审核页测过（`Review.test.tsx:527`、`language.test.tsx:330-332`），列表页没有英文断言。两处用同一个函数和同一个键，记在这里，不单列问题。
+
+### 运行过的命令
+
+| 命令（`cb2d7890`） | 结果 |
+|---|---|
+| `vitest run`：`blog-admin`、`open-writing`、`post-authoring`、`message-tables`、`admin-api` | 49 个文件 `2798 passed` |
+| pytest：资料审核、资料提议、隐私出口、开放写作与审核、开放写作权限、停写、开始写作（7 个文件） | `328 passed` |
+| `deploy/tests/assert_templates.py` | 退出码 0 |
+| `.sdd/scripts/check.sh` | `71 passed, 0 failed` |
+| `scripts/e2e.sh`，`open-writing-acceptance.spec.ts` | `4 passed` |
+| 同上，四窗口那条的变异副本（最后两步换成甲的窗口；跑完已删） | `1 passed`（见 W6） |
+
+GitHub（`cb2d7890`）：`make-check`、`security`、`check` 通过，**`e2e` 失败**（见 C3）。邮件没有实际发过，200% 字号没有走查。
