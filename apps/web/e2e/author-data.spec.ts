@@ -8,10 +8,11 @@ import { readFile } from 'node:fs/promises'
 import { crc32 } from 'node:zlib'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
-import { signIn } from './auth'
+import { resetFakeAuth, signIn } from './auth'
 import { screenshot } from './image-samples'
 import { approve } from './reviews'
 import {
+  openWriting,
   clearAuthors,
   clearMedia,
   clearPosts,
@@ -20,6 +21,7 @@ import {
   loseImageObject,
   seedAuthor,
   seedWriter,
+  stopWriter,
 } from './seed'
 import { expectTapTarget } from './tap'
 
@@ -118,8 +120,13 @@ function clear(): void {
   clearWriters()
 }
 
+// A writer on the list writes only while open writing is on (add-open-writing design D22).
+test.beforeAll(() => openWriting(true))
 test.beforeEach(clear)
-test.afterAll(clear)
+test.afterAll(() => {
+  openWriting(false)
+  clear()
+})
 
 test('导出自己的内容__经站点代理下载到完整的 ZIP', async ({ context, page }) => {
   await seedContent(context, page)
@@ -222,6 +229,61 @@ test('退出写作__保留已发布文章后署名改变，本机备份保留', 
   await expect(header.getByRole('link', { name: '已注销的作者' })).toHaveCount(0)
   expect((await page.goto('/authors/linyi/'))?.status()).toBe(404)
 })
+
+test('退出页写清楚后果__被停写的人看到会留下什么，仍能退出', async ({ context, page }) => {
+  seedWriter(WRITER)
+  stopWriter(WRITER)
+  await signIn(context, 'stranger')
+  await page.goto('/write/data')
+
+  await expect(page.getByText('你的写作已被站长停掉，退出后也不能重新开始。')).toContainText(
+    '我们会留下你的账号编号和停写时间',
+  )
+  await agree(page).check()
+  await leaveButton(page).click()
+  await expect(page.getByRole('heading', { level: 2, name: '已退出写作' })).toBeVisible()
+})
+
+// With SCREENSHOTS=1 it also takes the pictures the owner reviews.
+for (const [state, zh, en] of [
+  ['open', '要重新点「开始写作」才能再写', 'you need to choose “Start writing” again'],
+  ['closed', '写作现在暂时关闭', 'Writing is paused for now'],
+  ['stopped', '你的写作已被站长停掉', 'The site owner has stopped your writing'],
+] as const) {
+  test(`退出页写清楚后果__中英文与两种宽度 — ${state}`, async ({ context, page }) => {
+    // Switching open writing recreates the api container, twice.
+    if (state === 'closed') test.setTimeout(180_000)
+    seedWriter(WRITER)
+    if (state === 'stopped') stopWriter(WRITER)
+    try {
+      if (state === 'closed') openWriting(false)
+      await signIn(context, 'stranger')
+      await page.goto('/write/data')
+      for (const [lang, intro, myPage] of [
+        ['zh', zh, '我的'],
+        ['en', en, 'My page'],
+      ] as const) {
+        if (lang === 'en') await page.getByRole('button', { name: 'English' }).first().click()
+        for (const width of [390, 1280]) {
+          await page.setViewportSize({ width, height: 844 })
+          await expect(page.getByText(intro)).toBeVisible()
+          const link = page.locator('main').getByRole('link', { name: myPage, exact: true })
+          await expect(link).toHaveAttribute('href', '/me')
+          // part of its sentence, not a line of its own
+          await expect(link).toHaveCSS('display', 'inline')
+          expect(await hasNoHorizontalScroll(page), `${lang} ${width}`).toBe(true)
+          if (process.env['SCREENSHOTS']) {
+            const path = `../../.superpowers/shots/leave-${state}-${lang}-${width}.png`
+            await page.screenshot({ path, fullPage: true })
+          }
+        }
+      }
+    } finally {
+      await resetFakeAuth() // it keeps the language chosen here for the account
+      if (state === 'closed') openWriting(true)
+    }
+  })
+}
 
 test('退出写作__进行中的按钮看起来不可用', async ({ context, page }) => {
   seedWriter(WRITER)

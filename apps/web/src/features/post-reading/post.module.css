@@ -29,9 +29,24 @@
 }
 
 .meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
   margin: var(--space-2) 0 0;
   color: var(--muted);
   font-size: var(--text-sm);
+}
+
+/* A long pen name or many tags wrap inside their own part. */
+.meta > * {
+  min-width: 0;
+}
+
+/* The link is taller than its words: they are centred in it, level with the rest of the line. */
+.meta > .author {
+  display: inline-flex;
+  align-items: center;
 }
 
 /* English makes the line long enough to wrap; a date must not break at its hyphens. */
@@ -39,50 +54,68 @@
   white-space: nowrap;
 }
 
+.clock {
+  width: 1em;
+  height: 1em;
+  margin-inline-end: var(--space-1);
+  vertical-align: -0.125em;
+}
+
+/* Every line of them starts at the left. `anywhere`, as for .tocItem: a long tag without spaces
+   must wrap on a phone. */
 .tags {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-  margin: var(--space-2) 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
-  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
 }
 
 .tags li {
+  display: flex;
   min-width: 0;
 }
 
-/* `anywhere`, as for .tocItem: a long tag without spaces must wrap on a phone. */
-.tag {
-  display: inline-block;
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  overflow-wrap: anywhere;
+/* On a phone always a line of their own; the ground of a short tag starts where the title does,
+   not in the middle of its tap area. */
+@media (max-width: 639.98px) {
+  .tags {
+    flex-basis: 100%;
+  }
+
+  .tags a {
+    justify-content: flex-start;
+  }
 }
 
-/* inline-block lets the global `a` min size apply (24×24 target, design.md §7); `anywhere`, as
-   for .tag, for a long pen name on a phone. */
+/* The room left over goes before them, so that they end the line they share and start a line of
+   their own. */
+@media (min-width: 640px) {
+  .meta > :has(+ .tags) {
+    margin-inline-end: auto;
+  }
+
+  .tags:first-child {
+    margin-inline-start: auto;
+  }
+}
+
+/* The colour of the words around it: of the date under the title, of the text in the card. Told
+   apart by its place, and underlined when pointed at (site-shell / 链接可辨识). inline-block lets
+   the global `a` min size apply (24×24 target, design.md §7); `anywhere`, as for .tags, for a
+   long pen name on a phone. */
 .author {
   display: inline-block;
+  color: inherit;
   overflow-wrap: anywhere;
+  text-decoration: none;
 }
 
-.about {
-  min-width: 0;
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--border);
-}
-
-.aboutTitle {
-  margin: 0 0 var(--space-2);
-  font-size: var(--text-xl);
-  line-height: var(--leading-snug);
-}
-
-.bio {
-  margin: 0;
+.author:hover,
+.author:focus-visible {
+  text-decoration: underline;
 }
 
 .card {
@@ -93,37 +126,162 @@
   border-radius: var(--radius-md);
 }
 
-.tocAside {
+/* The column beside the article; narrower screens get the second copies. */
+.side {
   display: none;
 }
 
-.tocTitle {
-  margin: 0;
-  min-height: var(--space-6);
-  font-weight: 600;
-  cursor: default;
+.authorCard {
+  padding-block: var(--space-4);
+  overflow-wrap: anywhere;
 }
 
-.tocInline .tocTitle {
+.authorCard p {
+  margin: 0;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.initial {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--space-12);
+  height: var(--space-12);
+  border-radius: var(--radius-pill);
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.whoText {
+  min-width: 0;
+}
+
+.whoName {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: var(--leading-snug);
+}
+
+.bio {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* One cell for each number there is, so that a single one fills the row. Desktop only. */
+.figures {
+  display: none;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  margin-top: var(--space-4);
+  text-align: center;
+}
+
+.figure {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.figure b {
+  display: block;
+  color: var(--fg);
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: var(--leading-snug);
+}
+
+.tocTitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--space-6);
+  font-weight: 600;
   cursor: pointer;
 }
 
+/* Older Safari draws the triangle of a flex box too. */
+.tocTitle::-webkit-details-marker {
+  display: none;
+}
+
+.tocHide,
+.tocShow {
+  flex: none;
+  color: var(--muted);
+}
+
+[open] > .tocTitle > .tocShow,
+:not([open]) > .tocTitle > .tocHide {
+  display: none;
+}
+
+/* The line under the title is the list's: closed there is none, and the title never moves. */
 .tocList {
   list-style: none;
   margin: var(--space-2) 0 0;
-  padding: 0;
+  padding: var(--space-2) 0 0;
+  border-top: 1px solid var(--border);
 }
 
 .tocSub {
   padding-inline-start: var(--space-4);
 }
 
+.tocSub .tocItem {
+  color: var(--muted);
+}
+
 /* inline-block lets the global `a` min size apply (24×24 target, design.md §7).
    `anywhere`, because an inline-block is sized by its longest word and `break-word` would let
-   that push the page wider than a phone. */
+   that push the page wider than a phone. Underlined as navigation is: when pointed at. */
 .tocItem {
   display: inline-block;
+  color: var(--fg-2);
   overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.tocItem:hover,
+.tocItem:focus-visible {
+  color: var(--fg);
+  text-decoration: underline;
+}
+
+.tocList li {
+  position: relative;
+}
+
+/* The section being read. After the rules above, which are as specific. */
+.tocItem[aria-current] {
+  color: var(--accent-text);
+}
+
+/* On the left edge of the card, however deep the item is. A border, because forced colors would
+   take a background away. */
+.tocItem[aria-current]::before {
+  content: '';
+  position: absolute;
+  top: var(--space-2);
+  bottom: var(--space-2);
+  left: calc(-1 * var(--space-4));
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-pill);
 }
 
 .body {
@@ -343,9 +501,12 @@
     padding-bottom: var(--space-3);
   }
 
-  /* Line height rather than flex, which would drop the disclosure triangle. */
   .tocInline .tocTitle {
-    line-height: var(--space-12);
+    min-height: var(--space-12);
+  }
+
+  .tocItem {
+    min-width: var(--tap-target);
   }
 
   .tocItem,
@@ -363,13 +524,14 @@
     min-height: var(--tap-target);
   }
 
-  /* Only the links are targets; the preview's words keep their size. */
-  a.tag {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: var(--tap-target);
-    min-width: var(--tap-target);
+  /* In the card nothing below the name is a target, so its tap area may reach over the bio. */
+  .whoName .author {
+    min-height: var(--space-6);
+  }
+
+  /* The tap areas are taller than the tags: a little between two lines is enough. */
+  .tags {
+    row-gap: var(--space-1);
   }
 }
 
@@ -388,15 +550,22 @@
     grid-template-columns: minmax(0, calc(var(--reading-max) + var(--sheet-room)));
   }
 
-  /* A second column only for a table of contents, never an empty one. */
-  .article:has(> .tocAside) {
+  /* A second column only when something stands in it, never an empty one. */
+  .article:has(> .side) {
     grid-template-columns:
       minmax(0, calc(var(--reading-max) + var(--sheet-room)))
       var(--aside-width);
   }
 
+  /* On the article page what is left over goes to the side column, which then ends where the
+     header does. The preview has no .page and keeps the fixed width. */
+  .page > .article:has(> .side) {
+    grid-template-columns:
+      minmax(0, calc(var(--reading-max) + 2 * var(--space-6) + 2px))
+      minmax(var(--aside-width), 1fr);
+  }
+
   .sheet,
-  .about,
   .postNav {
     grid-column: 1;
   }
@@ -410,8 +579,13 @@
     border-radius: var(--radius-md);
   }
 
+  .about,
   .tocInline {
     display: none;
+  }
+
+  .meta {
+    column-gap: var(--space-4);
   }
 
   /* A mouse needs no wider area than the link itself. */
@@ -419,9 +593,94 @@
     content: none;
   }
 
-  .tocAside {
-    display: block;
+  .side {
+    display: flex;
+    flex-direction: column;
     grid-column: 2;
     grid-row: 1;
+    align-self: stretch;
+    gap: var(--space-6);
+    min-width: 0;
+  }
+
+  .figures {
+    display: grid;
+  }
+
+  /* Stays on the screen down to the end of the article. An item that gets the focus stops below
+     the title row, which is as high as its padding, its line and the line under it. */
+  .tocAside {
+    position: sticky;
+    top: var(--space-4);
+    flex: none;
+    max-height: calc(100vh - 2 * var(--space-4));
+    padding-block: 0;
+    overflow-y: auto;
+    scroll-padding-top: calc(
+      var(--space-4) + var(--leading-body) * var(--text-lg) + var(--space-2) + 1px
+    );
+  }
+
+  /* Set by the script, while there is more in the box than it shows. */
+  .tocAside[data-overflowing] {
+    overscroll-behavior: contain;
+  }
+
+  /* Stays at the top of the box. It covers the box's own padding, and above the marks of the
+     items, so that nothing shows around it while the list scrolls under it. */
+  .tocAside .tocTitle {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin-inline: calc(-1 * var(--space-4));
+    padding: var(--space-4);
+    background-color: var(--surface);
+    /* Outside the row, the box would cut the ring off. */
+    outline-offset: calc(-1 * var(--space-2));
+  }
+
+  .tocAside [open] > .tocTitle {
+    padding-bottom: calc(var(--space-2) + 1px);
+  }
+
+  /* The list's line, kept with the row. */
+  .tocAside [open] > .tocTitle::after {
+    content: '';
+    position: absolute;
+    right: var(--space-4);
+    bottom: 0;
+    left: var(--space-4);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .tocAside .tocList {
+    margin-top: 0;
+    padding-bottom: var(--space-4);
+    border-top: 0;
+  }
+
+  .tocAside .tocTitle > :first-child {
+    font-size: var(--text-lg);
+  }
+
+  .tocAside :is(.tocHide, .tocShow) {
+    font-weight: 400;
+  }
+
+  .tocAside li {
+    padding-block: var(--space-1);
+  }
+}
+
+/* Wider padding in the article's card only once the side column keeps its width beside it. */
+@media (min-width: 1280px) {
+  .page > .article:has(> .side) {
+    grid-template-columns:
+      minmax(0, calc(var(--reading-max) + 2 * var(--space-8) + 2px))
+      minmax(var(--aside-width), 1fr);
+  }
+
+  .page > .article:has(> .side) > .sheet {
+    padding-inline: var(--space-8);
   }
 }

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useLayoutEffect, useRef, useState, type SyntheticEvent } from 'react'
+import { PostTag } from '@/features/post-listing'
 import { ArticleView, renderMarkdown } from '@/features/post-reading'
 import { writeStyles } from '@/features/post-authoring'
 import { createAdminApi, type SubmittedPost } from '@/lib/admin-api'
@@ -86,6 +87,7 @@ export default function ReviewedPost({ detail, authUrl, onShown }: Props) {
         updatedAt={null}
         readingMinutes={detail.readingMinutes}
         tags={detail.tags}
+        Tag={PostTag}
         content={rendered.content}
         toc={rendered.toc}
       />

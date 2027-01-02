@@ -742,9 +742,17 @@ export type MyData = {
      */
     isOwner: boolean;
     /**
+     * Openwriting
+     */
+    openWriting: boolean;
+    /**
      * Retryafterseconds
      */
     retryAfterSeconds: number;
+    /**
+     * Stoppedat
+     */
+    stoppedAt: string | null;
 };
 
 /**
@@ -801,6 +809,18 @@ export type OfflineReactionPage = {
      * Total
      */
     total: number;
+};
+
+/**
+ * OpenWriting
+ *
+ * What anybody is told while open writing is on.
+ */
+export type OpenWriting = {
+    /**
+     * Guidelinesversion
+     */
+    guidelinesVersion: string;
 };
 
 /**
@@ -890,9 +910,7 @@ export type OwnerTodo = {
     /**
      * Profiles
      */
-    profiles: Array<{
-        [key: string]: string;
-    }>;
+    profiles: Array<TodoProfile>;
     /**
      * Profilestotal
      */
@@ -1346,6 +1364,32 @@ export type PublicAuthor = {
 };
 
 /**
+ * PublicAuthorDetail
+ */
+export type PublicAuthorDetail = {
+    /**
+     * Bio
+     */
+    bio: string;
+    /**
+     * Handle
+     */
+    handle: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Postcount
+     */
+    postCount: number;
+    /**
+     * Views
+     */
+    views: number | null;
+};
+
+/**
  * ReactionRequest
  *
  * What the reader wants to be so; in a body, because addresses are logged.
@@ -1444,6 +1488,16 @@ export type RelatedPosts = {
      * Items
      */
     items: Array<RelatedPost>;
+};
+
+/**
+ * ResumeWriterInput
+ */
+export type ResumeWriterInput = {
+    /**
+     * Stoppedat
+     */
+    stoppedAt: string;
 };
 
 /**
@@ -1685,6 +1739,10 @@ export type SiteOverview = {
      * Pendingposts
      */
     pendingPosts: number;
+    /**
+     * Pendingprofiles
+     */
+    pendingProfiles: number;
 };
 
 /**
@@ -1743,6 +1801,119 @@ export type SitePostPage = {
      * Total
      */
     total: number;
+};
+
+/**
+ * SiteWriter
+ *
+ * An account that has started writing, as its profile names it. Never by its account.
+ *
+ * One who was stopped and has left has only the time of the stop to be known by: everything
+ * else is None.
+ */
+export type SiteWriter = {
+    /**
+     * Handle
+     */
+    handle: string | null;
+    /**
+     * Name
+     */
+    name: string | null;
+    /**
+     * Posts
+     */
+    posts: number | null;
+    /**
+     * Profileid
+     */
+    profileId: string | null;
+    /**
+     * Since
+     */
+    since: string | null;
+    /**
+     * Stoppedat
+     */
+    stoppedAt: string | null;
+};
+
+/**
+ * SiteWriterPage
+ */
+export type SiteWriterPage = {
+    /**
+     * Items
+     */
+    items: Array<SiteWriter>;
+    /**
+     * Limit
+     */
+    limit: number;
+    /**
+     * Listed
+     */
+    listed: number;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pagesize
+     */
+    pageSize: number;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
+ * StartInput
+ *
+ * What is in the fields is judged by the service, which names the field that is wrong.
+ */
+export type StartInput = {
+    /**
+     * Agreed
+     */
+    agreed: boolean;
+    /**
+     * Bio
+     */
+    bio: string;
+    /**
+     * Guidelinesversion
+     */
+    guidelinesVersion: string;
+    /**
+     * Handle
+     */
+    handle: string;
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
+ * StopWriterInput
+ */
+export type StopWriterInput = {
+    /**
+     * Profileid
+     */
+    profileId: string;
+};
+
+/**
+ * Stopped
+ */
+export type Stopped = {
+    /**
+     * Stoppedat
+     */
+    stoppedAt: string;
 };
 
 /**
@@ -1805,6 +1976,26 @@ export type TodoPost = {
      * Title
      */
     title: string;
+};
+
+/**
+ * TodoProfile
+ *
+ * A new pen name or bio that waits for the site owner: no account id and no bio.
+ */
+export type TodoProfile = {
+    /**
+     * Penname
+     */
+    penName: string;
+    /**
+     * Proposedpenname
+     */
+    proposedPenName: string;
+    /**
+     * Submittedat
+     */
+    submittedAt: string;
 };
 
 /**
@@ -3753,6 +3944,158 @@ export type TakeDownSitePostResponses = {
 
 export type TakeDownSitePostResponse = TakeDownSitePostResponses[keyof TakeDownSitePostResponses];
 
+export type ListSiteWritersData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/admin/site/writers';
+};
+
+export type ListSiteWritersErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ListSiteWritersError = ListSiteWritersErrors[keyof ListSiteWritersErrors];
+
+export type ListSiteWritersResponses = {
+    /**
+     * Successful Response
+     */
+    200: SiteWriterPage;
+};
+
+export type ListSiteWritersResponse = ListSiteWritersResponses[keyof ListSiteWritersResponses];
+
+export type ResumeSiteWriterData = {
+    body: ResumeWriterInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/site/writers/resume';
+};
+
+export type ResumeSiteWriterErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ResumeSiteWriterError = ResumeSiteWriterErrors[keyof ResumeSiteWriterErrors];
+
+export type ResumeSiteWriterResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type ResumeSiteWriterResponse = ResumeSiteWriterResponses[keyof ResumeSiteWriterResponses];
+
+export type StopSiteWriterData = {
+    body: StopWriterInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/site/writers/stop';
+};
+
+export type StopSiteWriterErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type StopSiteWriterError = StopSiteWriterErrors[keyof StopSiteWriterErrors];
+
+export type StopSiteWriterResponses = {
+    /**
+     * Successful Response
+     */
+    200: Stopped;
+};
+
+export type StopSiteWriterResponse = StopSiteWriterResponses[keyof StopSiteWriterResponses];
+
 export type ListAdminTagsData = {
     body?: never;
     path?: never;
@@ -3852,7 +4195,7 @@ export type GetAuthorResponses = {
     /**
      * Successful Response
      */
-    200: PublicAuthor;
+    200: PublicAuthorDetail;
 };
 
 export type GetAuthorResponse = GetAuthorResponses[keyof GetAuthorResponses];
@@ -4387,6 +4730,67 @@ export type SetReactionResponses = {
 
 export type SetReactionResponse = SetReactionResponses[keyof SetReactionResponses];
 
+export type StartWritingData = {
+    body: StartInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me/writing';
+};
+
+export type StartWritingErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type StartWritingError = StartWritingErrors[keyof StartWritingErrors];
+
+export type StartWritingResponses = {
+    /**
+     * Started before; the profile there is
+     */
+    200: OwnProfile;
+    /**
+     * Successful Response
+     */
+    201: OwnProfile;
+};
+
+export type StartWritingResponse = StartWritingResponses[keyof StartWritingResponses];
+
 export type ReadMediaData = {
     body?: never;
     path: {
@@ -4440,6 +4844,31 @@ export type ListMonthsResponses = {
 };
 
 export type ListMonthsResponse = ListMonthsResponses[keyof ListMonthsResponses];
+
+export type GetOpenWritingData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/open-writing';
+};
+
+export type GetOpenWritingErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+};
+
+export type GetOpenWritingError = GetOpenWritingErrors[keyof GetOpenWritingErrors];
+
+export type GetOpenWritingResponses = {
+    /**
+     * Successful Response
+     */
+    200: OpenWriting;
+};
+
+export type GetOpenWritingResponse = GetOpenWritingResponses[keyof GetOpenWritingResponses];
 
 export type ListPostsData = {
     body?: never;

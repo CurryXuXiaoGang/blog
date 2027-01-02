@@ -128,3 +128,10 @@ def test_作者资料功能开关__compose默认关而e2e打开() -> None:
     assert "AUTHOR_PROFILES_ENABLED: ${AUTHOR_PROFILES_ENABLED:-}\n" in api
     e2e = (REPO_ROOT / "scripts" / "e2e.sh").read_text(encoding="utf-8")
     assert "\nexport AUTHOR_PROFILES_ENABLED=true\n" in e2e
+
+
+def test_开放写作开关__compose默认关且e2e不打开() -> None:
+    api = _service_block(_compose_text(), "api")
+    assert "OPEN_WRITING_ENABLED: ${OPEN_WRITING_ENABLED:-}\n" in api
+    e2e = (REPO_ROOT / "scripts" / "e2e.sh").read_text(encoding="utf-8")
+    assert "OPEN_WRITING_ENABLED" not in e2e

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import ConfigDict, StrictBool, field_validator
@@ -30,3 +31,7 @@ class MyData(CamelModel):
     images_available: bool
     # the wait is there because the export now open has had all its requests
     download_spent: bool
+    # null unless the site owner has stopped the caller
+    stopped_at: datetime | None
+    # whether whoever leaves now could start writing again
+    open_writing: bool

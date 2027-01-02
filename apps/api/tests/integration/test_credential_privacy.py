@@ -1,6 +1,6 @@
 """Only the authoring API and the readers' own read the login cookie. Tokens are kept nowhere, and
-account ids only as data about readers, as the ownership and list of invited writers, and in the
-markers of deleted accounts."""
+account ids only as data about readers, as the ownership and list of writers, in the record of a
+stop, and in the markers of deleted accounts."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.content.interactions.models import PostFavorite, PostLike
 from app.content.models import PostStatus
 from app.core.readers.models import DeletedAccount
+from app.core.writers import GUIDELINES_VERSION, stop_writing
 from tests.auth_keys import jwks
 from tests.integration.admin_client import (
     AUTHOR,
@@ -31,6 +32,7 @@ from tests.integration.admin_client import (
     admin_client,
     build_app,
     publish_as_owner_approved,
+    seen_of,
     token,
 )
 from tests.integration.posts_factory import make_post, make_profile
@@ -44,6 +46,8 @@ _CANCEL = "/api/v1/me/offline-reactions/cancel"
 _LIKED = {"slug": "hello", "kind": "like", "on": True}
 _KEPT = {"slug": "hello", "kind": "favorite", "on": True}
 _EXPORT = "/api/v1/me/export"
+_ADMIN = "/api/v1/admin"
+_START = "/api/v1/me/writing"
 
 
 @pytest.fixture
@@ -387,7 +391,7 @@ async def test_受邀作者的编号只在归属与名单里(
     post_id = str(uuid.uuid4())
     content = {"slug": "theirs", "title": "标题", "summary": "摘要", "bodyMarkdown": "正文"}
 
-    app = build_app(postgres_url, log_level="DEBUG")
+    app = build_app(postgres_url, open_writing=True, log_level="DEBUG")
     async with admin_client(postgres_url, app=app, cookie=used) as client:
         created = await client.post(_POSTS, json={"id": post_id, **content})
         refused = await client.post(f"{_POSTS}/{post_id}/publish", json={"version": 1})
@@ -415,7 +419,7 @@ async def test_受邀作者的编号只在归属与名单里__也点赞收藏时
     post_id = str(uuid.uuid4())
     content = {"slug": "hello", "title": "标题", "summary": "摘要", "bodyMarkdown": "正文"}
 
-    app = build_app(postgres_url, reactions_enabled=True)
+    app = build_app(postgres_url, open_writing=True, reactions_enabled=True)
     async with admin_client(postgres_url, app=app, cookie=used) as client:
         created = await client.post(_POSTS, json={"id": post_id, **content})
         await publish_as_owner_approved(app, client, post_id)
@@ -428,3 +432,74 @@ async def test_受邀作者的编号只在归属与名单里__也点赞收藏时
         "post_likes.user_id",
         "post_favorites.user_id",
     }
+
+
+@pytest.mark.usefixtures("_restore_log_level")
+async def test_受邀作者的编号只在归属与名单里__从开始写作到停写后退出(
+    postgres_url: str, db_session: AsyncSession, capsys: pytest.CaptureFixture[str]
+) -> None:
+    used, owners = token(sub=WRITER, mfa=False), token()
+    as_owner = {"Cookie": f"cx_access={owners}"}
+    post = f"{_POSTS}/{(post_id := str(uuid.uuid4()))}"
+    form = {"name": "林一", "handle": "linyi", "bio": "", "guidelinesVersion": GUIDELINES_VERSION}
+    content = {"slug": "theirs", "title": "标题", "summary": "摘要", "bodyMarkdown": "正文"}
+    held: dict[str, set[str]] = {}
+
+    app = build_app(postgres_url, open_writing=True, log_level="DEBUG")
+    serve_keys = httpx.MockTransport(lambda _: httpx.Response(200, json=jwks(JWK)))
+    # a real server, so that its access log is searched too
+    async with served(app) as client, httpx.AsyncClient(transport=serve_keys) as keys:
+        # once this is answered the app has started, and has the verifier whose keys are replaced
+        assert (await client.get("/healthz")).status_code == 200
+        app.state.token_verifier.http = keys
+        client.headers.update({"Cookie": f"cx_access={used}", "Origin": SITE})
+        responses = [
+            await client.post(_START, json={**form, "agreed": True}),
+            await client.post(_POSTS, json={"id": post_id, **content}),
+            await client.post(f"{post}/submit", json={"version": 1}),
+        ]
+        held["提交"] = await _columns_holding(db_session, WRITER, used)
+        listed = await client.get(f"{_ADMIN}/reviews", headers=as_owner)
+        review = f"{_ADMIN}/reviews/{listed.json()['items'][0]['submissionId']}"
+        responses += [
+            listed,
+            await client.post(
+                f"{review}/approve",
+                headers=as_owner,
+                json={"profileSeen": seen_of("linyi", "林一", "")},
+            ),
+            await client.get(f"{_PUBLIC}/theirs"),
+        ]
+        async with app.state.session_factory() as session:
+            assert await stop_writing(session, WRITER, datetime.now(UTC))
+            await session.commit()
+        held["停写"] = await _columns_holding(db_session, WRITER, used)
+        leave = {"keepPublished": True, "confirm": True}
+        responses += [
+            await client.get(_POSTS),
+            await client.get(f"{_ADMIN}/my-data"),
+            await client.post(f"{_ADMIN}/my-data/leave", json=leave),
+            await client.post(_START, json={**form, "agreed": True}),
+        ]
+        held["退出"] = await _columns_holding(db_session, WRITER, used)
+
+    statuses = [r.status_code for r in responses]
+    assert statuses == [201, 201, 200, 200, 200, 200, 403, 200, 204, 403]
+    started = _OWNERSHIP | {"author_profiles.user_id"}
+    assert held == {
+        "提交": started - {"posts.user_id"} | {"post_reviews.user_id"},
+        "停写": started | {"writing_stops.user_id"},
+        "退出": {"writing_stops.user_id"},
+    }
+    captured = capsys.readouterr()
+    logged = captured.out + captured.err
+    # the search looks at the real thing: every request is in the access log
+    for path in (_START, f"{_POSTS}/{post_id}/submit", f"{_ADMIN}/my-data/leave"):
+        assert path in logged
+    for secret in (
+        WRITER,
+        AUTHOR,
+        *(part for t in (used, owners) for part in (t, *t.split(".")[1:])),
+    ):
+        assert secret not in logged
+        assert all(secret not in r.text for r in responses)

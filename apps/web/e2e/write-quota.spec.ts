@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { resetFakeAuth, setAccount, signIn } from './auth'
-import { addWriter, removeWriter, seedUsage } from './seed'
+import { openWriting, addWriter, removeWriter, seedUsage } from './seed'
 
 const WRITER = 'e2e-writer'
 
@@ -21,7 +21,9 @@ async function expectNoSeriousViolations(page: Page): Promise<void> {
   expect(serious).toEqual([])
 }
 
+// A writer on the list writes only while open writing is on (add-open-writing design D22).
 test.beforeAll(() => {
+  openWriting(true)
   removeWriter(WRITER)
   addWriter(WRITER)
   // 24 MB in 16 uploads of today, as the scenario has it, and drafts past eight tenths
@@ -35,6 +37,7 @@ test.beforeEach(async ({ context, page }) => {
 })
 
 test.afterAll(async () => {
+  openWriting(false)
   removeWriter(WRITER)
   await resetFakeAuth()
 })
