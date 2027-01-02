@@ -6,14 +6,15 @@
 
 ## 1. 作者卡片
 
-- [ ] 1.1 单个作者的接口加阅读总数，重新生成客户端（Req: 作者的阅读总数、作者公开资料；Verify: 后端集成与 `make api-contract`）
-- [ ] 1.2 做作者卡片，代替「关于作者」，宽屏在右、窄屏在文章末尾（Req: 作者卡片、文章页署名；Verify: Vitest、`authors.spec.ts`）
-- [ ] 1.3 卡片里笔名与简介左对齐，改 `authors.spec.ts` 里量「关于作者」的用例（Req: 作者名字的对齐与点击范围；Verify: `authors.spec.ts`）
+- [x] 1.1 单个作者的接口加阅读总数，重新生成客户端（Req: 作者的阅读总数、作者公开资料；Verify: 后端集成与 `make api-contract`）
+- [x] 1.2 做作者卡片，代替「关于作者」，宽屏在右、窄屏在文章末尾（Req: 作者卡片、文章页署名；Verify: Vitest、`authors.spec.ts`）
+- [x] 1.3 卡片里笔名与简介左对齐，改 `authors.spec.ts` 里量「关于作者」的用例（Req: 作者名字的对齐与点击范围；Verify: `authors.spec.ts`）
 
 ## 2. 目录
 
-- [ ] 2.1 宽屏目录留在屏幕上、能收起（Req: 文章目录；Verify: 端到端，含关闭脚本）
+- [x] 2.1 宽屏目录留在屏幕上、能收起（Req: 文章目录；Verify: 端到端，含关闭脚本）
 - [ ] 2.2 标出正在读的一节（Req: 文章目录；Verify: Vitest 与端到端）
+- [x] 2.3 右栏铺到页眉右端（Req: 文章页右栏的宽度；Verify: 端到端量四种宽度）
 
 ## 3. 标题区
 

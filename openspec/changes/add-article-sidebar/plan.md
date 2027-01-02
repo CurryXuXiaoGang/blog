@@ -128,6 +128,21 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - 写作预览：同一个 `ArticleView`，没有 `author`，所以没有卡片；标题够 3 个时右栏只有目录，能收起、能固定；不下载也不调用 Task 4 的代码，没有当前项。
 - Commit: `feat: keep a collapsible table of contents on screen`
 
+### Task 3b: 右栏铺到页眉右端
+
+- OpenSpec tasks: 2.3
+- Proves: post-reading / 文章页右栏的宽度 / 右边对齐、没有右栏与写作预览
+- Files: Modify `web/src/features/post-reading/post.module.css`、`web/e2e/{article-sidebar,write-preview}.spec.ts`
+- RED:
+  - `article-sidebar.spec.ts` `文章页右栏的宽度 / 右边对齐`：中文与英文界面，1024、1280、1440、1920px。两张卡片右边与页眉内容右端（量出来，不写死）相差 ≤ 1px，左边与宽度相同；正文 ≤ 42rem；无横向滚动条；1024px 时右栏 256、卡片左右内边距 24，1280px 起 32。
+  - `没有右栏、写作预览`：一列；`write-preview.spec.ts` 里预览的目录栏仍是 256。
+  - 预期失败：1280px 时右栏停在 1138，页眉内容到 1216。
+- GREEN:
+  - 只写 `.page > .article:has(> .side)`：≥1024px 列为 `minmax(0, 正文卡片最大宽) minmax(var(--aside-width), 1fr)`；≥1280px 正文卡片最大宽改为 `reading-max + 2 * space-8 + 2px`，`.sheet` 左右内边距用单独的规则加到 `--space-8`。
+- Verify: 端到端与别的一起跑；本机用假后端量四种宽度。
+- 已知会失败的现有用例：`post-reading.spec.ts` `文章目录 / 宽屏与手机` 在 1280px 断言目录宽 256（`toc.width`），Task 5 里改。
+- Commit: `feat: let the article's side column reach the header's right edge`
+
 ### Task 4: 标出正在读的一节
 
 - OpenSpec tasks: 2.2
@@ -204,5 +219,6 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 1.3 | Task 2 |
 | 2.1 | Task 3 |
 | 2.2 | Task 4 |
+| 2.3 | Task 3b |
 | 3.1 | Task 5 |
 | 4.1 | Task 6 |
