@@ -8,17 +8,22 @@ import threading
 import time
 import uuid
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from itertools import count
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from PIL import Image, ImageFile
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.media import thumbnails, webp_codes
-from app.content.media.service import Reading
+from app.content.media.models import Media
+from app.content.media.service import MediaService, Reading
 from app.content.media.thumbnails import ThumbnailFailed, Thumbnails, render_thumbnail
-from app.core.storage import StorageUnavailable
+from app.core.errors import TooManyRequestsError
+from app.core.quota import ByteBudget, DailyByteCounter, day_start
+from app.core.storage import ObjectStorage, StorageUnavailable
 
 RED, BLUE, WHITE = (255, 0, 0), (0, 0, 255), (255, 255, 255)
 
@@ -541,3 +546,38 @@ async def test_生成小图不拖垮站点__存储出错不记(renderer: _Render
     with pytest.raises(StorageUnavailable):
         await made.make(key, loader)
     assert await made.make(key, loader) == b"small"
+
+
+async def test_小图地址__排队跨过零点不清掉当天的流量() -> None:
+    noon = datetime(2030, 1, 1, 12, tzinfo=UTC)
+    midnight = day_start(noon) + timedelta(days=1)
+    now = [midnight - timedelta(seconds=1)]
+    traffic = DailyByteCounter(100_000)
+
+    class Queue:
+        def cached(self, key: uuid.UUID) -> None:
+            return None
+
+        async def make(self, key: uuid.UUID, load: object) -> bytes:
+            # meanwhile the next day begins, and others use all of it
+            now[0] = midnight + timedelta(seconds=1)
+            assert traffic.allow(traffic.limit, now[0])
+            return b"small"
+
+    class Session:
+        async def close(self) -> None:
+            pass
+
+    service = MediaService(
+        cast(AsyncSession, Session()),
+        cast(ObjectStorage, None),
+        lambda: now[0],
+        cast(ByteBudget, None),
+        owner_id=None,
+    )
+    media = Media(id=uuid.uuid4(), ext="png", width=20, height=10)
+
+    with pytest.raises(TooManyRequestsError):
+        await service.read_thumbnail(media, traffic, cast(Thumbnails, Queue()))
+
+    assert not traffic.fits(1, now[0])

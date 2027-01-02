@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 SIZE = (360, 240)
 MAX_THUMBNAIL_BYTES = 60 * 1024
-# lower than MAX_PIXELS, to keep one small picture within its time and memory (design D24)
+# keeps one small picture within its time and memory bounds (design D24)
 MAX_WEBP_PIXELS = 4_000_000
 # Processor time of the decoding thread, so that a busy machine does not count against a picture.
 CPU_SECONDS = 2.0
@@ -189,6 +189,8 @@ class Thumbnails:
         self._kept_bytes = 0
         self._failed: OrderedDict[uuid.UUID, None] = OrderedDict()
         self._turn = asyncio.Lock()
+        # the loop holds tasks only weakly
+        self._task: asyncio.Task[bytes | None] | None = None
 
     def cached(self, key: uuid.UUID) -> bytes | None:
         small = self._kept.get(key)
@@ -219,7 +221,7 @@ class Thumbnails:
         except ThumbnailFailed:
             self._turn.release()
             raise
-        task = asyncio.create_task(self._generate(key, load))
+        task = self._task = asyncio.create_task(self._generate(key, load))
         # a reader who leaves does not stop the thread, so the turn goes on until it is done (D13)
         task.add_done_callback(self._finished)
         return await asyncio.shield(task)
@@ -230,6 +232,7 @@ class Thumbnails:
         return self.cached(key)
 
     def _finished(self, task: asyncio.Task[bytes | None]) -> None:
+        self._task = None
         self._turn.release()
         if not task.cancelled():
             task.exception()  # seen, also when nobody waits for it any more

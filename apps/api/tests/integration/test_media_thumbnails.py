@@ -17,7 +17,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
-from PIL import Image
+from PIL import Image, ImageFile
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -252,6 +252,23 @@ async def test_小图地址__太大的图片不做小图(
     assert renderer.started == 2
     for name in names:
         assert (await reader.get(f"{_PUBLIC}/{name}")).status_code == 200
+
+
+async def test_小图地址__太大的图片不做小图_按实际内容判断(
+    author: httpx.AsyncClient,
+    reader: httpx.AsyncClient,
+    bucket: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (media_id,), _, _ = await _published(author, png(20, 10))
+    other = _encoded(Image.new("RGB", (1600, 2501)), "WEBP")
+    bucket.put_object(Bucket=BUCKET, Key=f"media/{media_id.hex}.png", Body=other)
+    decoded: list[object] = []
+    monkeypatch.setattr(ImageFile.ImageFile, "load", lambda image: decoded.append(image))
+
+    _assert_not_found(await reader.get(_thumb(media_id)))
+
+    assert decoded == []
 
 
 def _assert_used_up(response: httpx.Response) -> None:

@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
+import threading
 import time
 import uuid
+from typing import cast
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.content.media.service import cover_candidates
+from app.content.media.service import cover_candidates, cover_urls
 
 _HIDDEN = uuid.UUID(int=0xA)
 _SHOWN = uuid.UUID(int=0xB)
@@ -255,6 +259,14 @@ def test_生成小图不拖垮站点__很长的正文找图也很快(unit: str) 
         f"- a\n\n      {_image(_HIDDEN)}",
         f"- a\n\nb\n\n    {_image(_HIDDEN)}",
         f"- - -\n    {_image(_HIDDEN)}",
+        f"-\n\n    {_image(_HIDDEN)}",
+        f"1.      \n\n    {_image(_HIDDEN)}",
+        f"> -\n>\n>     {_image(_HIDDEN)}",
+        f"> 1.      \n>\n>     {_image(_HIDDEN)}",
+        f"- a\n\n  -\n\n      {_image(_HIDDEN)}",
+        f"- * * *\n\n      {_image(_HIDDEN)}",
+        f"* - - -\n\n      {_image(_HIDDEN)}",
+        f"- * - - -\n\n        {_image(_HIDDEN)}",
     ],
 )
 def test_列表里的小图__列表里的代码不算(hidden: str) -> None:
@@ -269,6 +281,8 @@ def test_列表里的小图__列表里的代码不算(hidden: str) -> None:
         f"1. step\n   - sub\n\n    {_B}",
         f"1. step\n   - sub\n\n       {_B}",
         f"> - step\n>\n>     {_B}",
+        f"-\n  a\n\n    {_B}",
+        f"-\n\n- b\n\n    {_B}",
     ],
 )
 def test_列表里的小图__列表项后面段落里的图算(body: str) -> None:
@@ -304,3 +318,19 @@ def test_生成小图不拖垮站点__很深的列表找图也很快(body: str) 
     started = time.process_time()
     cover_candidates(body[:_LONGEST])
     assert time.process_time() - started < 10
+
+
+async def test_生成小图不拖垮站点__读存储的线程占满时列表照常找图() -> None:
+    loop, release = asyncio.get_running_loop(), threading.Event()
+    # more than the default pool ever has threads (bucket reads run there)
+    stuck = [loop.run_in_executor(None, release.wait, 30) for _ in range(64)]
+    try:
+        async with asyncio.timeout(5):
+            covers = await cover_urls(
+                cast(AsyncSession, None), [(None, "正文")], public_site_url="https://example.com"
+            )
+    finally:
+        release.set()
+        await asyncio.gather(*stuck)
+
+    assert covers == [None]

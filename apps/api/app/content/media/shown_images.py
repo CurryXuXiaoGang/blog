@@ -21,7 +21,6 @@ _MAX_ADDRESS = 100
 
 # the containers a line starts with, and what can start a block inside them
 _MARKER = re.compile(r"(?:[-+*]|[0-9]{1,9}[.)])(?=[ \t]|$)")
-_BREAK = re.compile(r"(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,})$")
 _INDENT = re.compile(r"[ \t]*")
 _FENCE = re.compile(r"`{3,}|~{3,}")
 _HEADING = re.compile(r"#{1,6}(?:[ \t]|$)")
@@ -283,6 +282,19 @@ def _after_quote(line: str, at: int) -> tuple[int, int]:
     return max(0, width - 1), content
 
 
+def _break_starts(line: str) -> tuple[str, range]:
+    """The mark of the thematic break that the line may end in, and where that can begin."""
+    mark = line.rstrip(" \t")[-1:]
+    if mark not in ("-", "*"):
+        return mark, range(0)
+    third = len(line)  # a break holds at least three
+    for _ in range(3):
+        third = line.rfind(mark, 0, third)
+        if third < 0:
+            return mark, range(0)
+    return mark, range(len(line.rstrip(mark + " \t")), third + 1)
+
+
 class _Blocks:
     def __init__(self) -> None:
         self.found = _Found()
@@ -291,6 +303,7 @@ class _Blocks:
         # the open block quotes (None) and list items (the columns their content is indented by)
         self.containers: list[int | None] = []
         self.quotes: list[int] = []  # where the quotes are in `containers`
+        self.empty_item = False  # the innermost container is a list item with nothing in it yet
 
     def flush(self) -> None:
         if self.paragraph:
@@ -329,7 +342,7 @@ class _Blocks:
     ) -> tuple[list[int | None], int, int]:
         """The containers that the line opens; `same` if it has left none."""
         opened: list[int | None] = []
-        unbroken = True  # a thematic break is looked for once
+        breaks: tuple[str, range] | None = None  # looked up once, however many markers
         while width <= 3 and at < len(line):
             if line[at] == ">":
                 opened.append(None)
@@ -338,9 +351,9 @@ class _Blocks:
             marker = _MARKER.match(line, at)
             if not marker:
                 break
-            if unbroken and _BREAK.match(line, at):
+            breaks = breaks or _break_starts(line)
+            if line[at] == breaks[0] and at in breaks[1]:
                 break
-            unbroken = False
             after, content = _columns(line, marker.end())
             empty = content == len(line)
             # not every marker may interrupt a paragraph
@@ -375,6 +388,11 @@ class _Blocks:
                 if container is None:
                     self.quotes.append(len(self.containers))
                 self.containers.append(container)
+            self.empty_item = blank and bool(opened) and opened[-1] is not None
+        elif self.empty_item:
+            if blank:
+                self.containers.pop()  # an item cannot begin with two blank lines
+            self.empty_item = False
         if blank:
             self.flush()
         elif width >= 4:

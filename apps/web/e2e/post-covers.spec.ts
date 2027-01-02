@@ -76,6 +76,8 @@ async function expectNoCoverOnPhone(page: Page): Promise<void> {
   })
   await page.goto('/')
   await expect(item(page)).toHaveCount(1)
+  // The picture is in the page, so that asking for nothing says something.
+  await expect(item(page).locator('img')).toHaveCount(1)
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
   await page.waitForLoadState('networkidle')
 

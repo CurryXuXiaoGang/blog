@@ -8,6 +8,7 @@ import logging
 import re
 import uuid
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -74,6 +75,9 @@ _IMG_TAG = re.compile(r"""<img\b(?:"[^"]*"|'[^']*'|[^<>"'])*>""", re.IGNORECASE)
 _ALT_ATTRIBUTE = re.compile(r"""\salt\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.IGNORECASE)
 _MARKDOWN_ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
 
+# its own, so that bucket reads, which fill the default threads, never hold up a list
+_COVER_SCAN = ThreadPoolExecutor(max_workers=1, thread_name_prefix="cover-scan")
+
 logger = logging.getLogger(__name__)
 
 
@@ -139,7 +143,9 @@ async def cover_urls(
     """The small picture of each post given as (writer's account, text), with one query for all
     (design D6)."""
     # in a thread: the texts are long, and this runs for every list
-    candidates = await asyncio.to_thread(lambda: [cover_candidates(body) for _, body in posts])
+    candidates = await asyncio.get_running_loop().run_in_executor(
+        _COVER_SCAN, lambda: [cover_candidates(body) for _, body in posts]
+    )
     wanted = {
         (media_id, owner)
         for (owner, _), images in zip(posts, candidates, strict=True)
@@ -365,6 +371,8 @@ class MediaService:
                 raise _public_not_found() from None
             if data is None:
                 raise _public_not_found()
+        # after the queue it may be another day, whose count an earlier time would reset
+        now = self._clock()
         if not traffic.allow(len(data), now):
             raise _traffic_used_up(now)
         return data
