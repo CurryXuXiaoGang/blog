@@ -18,7 +18,7 @@
 
 ## 3. 标题区
 
-- [ ] 3.1 标题下那一行照样图重排，标签到右边（Req: 文章页标题区、文章页的标签、英文界面的文字；Verify: Vitest 与 `post-reading.spec.ts`、`write-preview.spec.ts`）
+- [x] 3.1 标题下那一行照样图重排，标签到右边（Req: 文章页标题区、文章页的标签、英文界面的文字；Verify: Vitest 与 `post-reading.spec.ts`、`write-preview.spec.ts`）
 
 ## 4. 收尾
 
