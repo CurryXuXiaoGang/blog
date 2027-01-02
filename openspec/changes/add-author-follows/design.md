@@ -73,6 +73,9 @@
   - `add-post-covers` 合进来以前列表本来就没有小图；合进来以后传 `withCovers={false}` 并补测试（D19）。
   - `add-article-sidebar` 合进来以前只做作者主页上的「关注」，`followable` 先加在现有的单个作者接口上；作者卡片上的按钮随后做。
 - **D23 规划依据的基线从 d5816895 更新到 ab1d2022** —— 中间只改了 `docs/baseline/design.md` §5 的链接、文章卡片、分类导航、页签、排行榜几行与 `docs/baseline/prod.md` §3 的 `taxonomy` 一行，与本设计没有冲突 —— Agent 自定。
+- **D24 取消关注的响应一律是 `following=false`、`self=false`（读者取消自己时也是）；存不下的地址（含 NUL、大写）取消时跳过删除、照样 200** —— 网页不从取消的响应里取 `self` —— Agent 自定 —— D13。
+- **D25 没有已发布文章的作者读自己的状态或关注自己，得到 404，不是「这是你」或 409** —— 与他人看到的相同；他此时没有公开的主页 —— Agent 自定。
+- **D26 两个关注接口的请求正文拒绝多余字段（与 `ProfileInput` 相同）；409 带 `code=follow_self`，429 带 `code=follows_busy`，网页按 code 写自己的文字** —— Agent 自定 —— arch.md §3。
 
 **作者的几种情形**
 
