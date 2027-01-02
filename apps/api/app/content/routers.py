@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.content import services
 from app.content.caching import cached_json
 from app.content.models import Language
-from app.content.schemas import MonthList, PostDetail, PostPage, TagList
+from app.content.schemas import MonthList, PostDetail, PostPage, SortKey, TagList
 from app.core.config import Settings
 from app.core.db.session import get_session
 from app.core.problem import problem_responses
@@ -18,7 +18,7 @@ router = APIRouter(prefix="/posts")
 browse_router = APIRouter()
 
 
-@router.get("", response_model=PostPage, responses=problem_responses(400))
+@router.get("", response_model=PostPage, responses=problem_responses(400, 404))
 async def list_posts(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_session)],
@@ -28,9 +28,10 @@ async def list_posts(
     month: Annotated[str | None, Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")] = None,
     language: Language | None = None,
     author: str | None = None,
+    sort: SortKey = "latest",
 ) -> Response:
     # otherwise the last one would win, whatever the others say
-    for name in ("month", "language"):
+    for name in ("month", "language", "sort"):
         if len(request.query_params.getlist(name)) > 1:
             raise RequestValidationError(
                 [{"loc": ("query", name), "msg": "Input should be given once"}]
@@ -46,6 +47,11 @@ async def list_posts(
         language=language,
         author=author,
         with_authors=settings.author_profiles_enabled,
+        with_views=settings.view_count_enabled,
+        with_likes=settings.reactions_enabled,
+        sort=sort,
+        likes_enabled=settings.reactions_enabled,
+        views_enabled=settings.view_count_enabled,
     )
     # Cross-origin reads are allowed on this route only, hence no CORS middleware.
     headers = {"Vary": "Origin"}

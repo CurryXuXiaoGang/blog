@@ -2,13 +2,7 @@
  * What the reader has done with one post, and what they want. A click shows at once; requests for
  * one button go out one at a time, and the last click decides how it ends.
  */
-import {
-  favoritePost,
-  getMyReactions,
-  likePost,
-  unfavoritePost,
-  unlikePost,
-} from '@/lib/api-client'
+import { getMyReactions, setReaction } from '@/lib/api-client'
 import { callReader, type ReaderFailure } from '@/lib/reader-api'
 
 export type Kind = 'like' | 'favorite'
@@ -22,9 +16,6 @@ export interface Snapshot {
   likes: number
   problem: { kind: Kind; target: boolean; failure: ReaderFailure } | null
 }
-
-const add = { like: likePost, favorite: favoritePost }
-const cancel = { like: unlikePost, favorite: unfavoritePost }
 
 export function createReactions(slug: string, authUrl: string, likes: number) {
   let state: Snapshot = { saved: null, want: {}, likes, problem: null }
@@ -68,7 +59,7 @@ export function createReactions(slug: string, authUrl: string, likes: number) {
     while (unsure.has(kind) || state.saved![kind] !== state.want[kind]) {
       const target: boolean = state.want[kind]!
       const result = await callReader(authUrl, (options) =>
-        (target ? add : cancel)[kind]({ ...options, path: { slug } }),
+        setReaction({ ...options, body: { slug, kind, on: target } }),
       )
       if (result.ok) {
         unsure.delete(kind)

@@ -137,7 +137,14 @@ const NO_UNDERLINE = [
   // Links styled as buttons on the writing pages, with a border or background instead.
   'features/post-authoring/write.module.css .button',
   'features/post-authoring/write.module.css .primary',
+  // The category navigation: underlined on hover and focus, as the header's links are.
+  'features/post-listing/CategoryNav.module.css .category',
+  // In a list item's row of details: underlined on hover and focus (add-list-details D7).
+  'features/post-listing/PostList.module.css .byline',
+  'features/post-listing/PostList.module.css .tag',
   'features/post-listing/PostList.module.css .titleLink',
+  // The sort tabs: a bar under the current one, underlined on hover and focus.
+  'features/post-listing/SortTabs.module.css .tab',
   'features/post-reactions/reactions.module.css .titleLink',
 ]
 

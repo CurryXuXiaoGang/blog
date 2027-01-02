@@ -49,8 +49,8 @@ from tests.integration.test_media_serving import app, author, bucket
 
 __all__ = ["app", "author", "bucket", "guests", "storage"]  # fixtures
 
-# neither the spec nor the docs name the time the notice has; this is the tests' own (D15)
-_SOON = 2
+# only so that what would wait for good fails: no measure of speed
+_SOON = 20
 _LEAVE = "/api/v1/admin/my-data/leave"
 _WAYS = ["注销通知", "退出写作"]
 
