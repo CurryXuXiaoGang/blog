@@ -29,7 +29,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Interfaces:
   - Consumes: `e2e/tap.ts` 的 `expectTapTarget`、`expectNoOverlap`、`boxOf`；`e2e/seed.ts` 的 `seedPosts`、`clearPosts`。
 - 改前基线：构建现有代码，在 320、390 × 中英文下，对五种列表页用 Range 量每个标题、署名、标签、摘要、页码、翻页链接的文字盒子及各 `li`、`nav` 的位置，存 `.superpowers/before.json`；`node .superpowers/slim/list.cjs` 记首屏字节。
-- RED: 用例按「首页、分类页、普通标签页、归档页、作者主页、翻页」各一条，宽 320/390 × `zh-CN`/`en-US`。标题为一个汉字与两个字母的相邻两篇（带标签与署名）；数量超过两页，翻页在第 2 页查两个链接与页码（页码用 Range 的盒子）。排行榜与写作页的一个列表也各查一次两个翻页链接够大、不压页码；假接口撑不起的留给 CI，如实记录。各列表用例里另查根字号 32px、320 宽：不重叠、没有横向滚动。聚焦短标题与翻页链接时断言 `outline` 在链接自己的盒子上（`outline-style` 不是 `none`），且盒子宽等于文字宽。同一条里断言链接盒子宽等于文字宽、标题左边缘对齐摘要。预期失败：`点击范围宽度` 小于 43.5 或偏移点没有命中。
+- RED: 用例按「首页、分类页、普通标签页、归档页、作者主页、翻页」各一条，宽 320/390 × `zh-CN`/`en-US`。标题为一个汉字与两个字母的相邻两篇（带标签与署名）；数量超过两页，翻页在第 2 页查两个链接与页码（页码用 Range 的盒子）。排行榜与写作页的一个列表也各查一次两个翻页链接够大、不压页码；假接口撑不起的留给 CI，如实记录。各列表用例里另查根字号 32px、320 宽：不重叠、没有横向滚动。聚焦短标题与翻页链接时断言 `outline` 在链接自己的盒子上（`outline-style` 不是 `none`），且盒子宽等于文字宽与 24px 中的较大者。同一条里断言链接盒子宽等于文字宽与 24px 中的较大者、标题左边缘对齐摘要。预期失败：`点击范围宽度` 小于 43.5 或偏移点没有命中。
 - GREEN: `.titleLink`、`.pageStep` 设 `position: relative`；两者共用一条 `::after`：`content: ''; position: absolute; inset-block: 0; left: 50%; width: 100%; min-width: var(--tap-target); transform: translateX(-50%)`。一行注释说明为什么不用 `min-width` 撑盒子。
 - Verify:
   - `API_INTERNAL_URL=http://127.0.0.1:8417 pnpm --dir apps/web build` 后 `sh .superpowers/t4/measure.sh list-tap-targets.spec.ts`：改前失败、改后通过。
