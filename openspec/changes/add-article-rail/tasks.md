@@ -17,5 +17,5 @@
 
 ## 3. 收尾
 
-- [x] 3.1 量首屏脚本，不得大于 152210 字节（Req: 文章页互动栏；Verify: `post-quality.spec.ts` 输出）；本机用构建好的网站加假接口量得 152136，端到端由 PR 的 CI 跑，待补
-- [x] 3.2 改设计基线两处，核对写作预览没有走样（Req: 文章页版面；Verify: 阅读 diff，`write-preview.spec.ts`）；GitHub 在 211aabb5 上 `write-preview.spec.ts` 通过，`post-images.spec.ts` 查出预览的目录链接小于 44×44；已改样式，本机用构建好的网站加假接口在 320、375、1280 量得 48×48，改后的端到端由 PR 的 CI 跑，待补
+- [x] 3.1 量首屏脚本，不得大于 152210 字节（Req: 文章页互动栏；Verify: `post-quality.spec.ts` 输出）；本机量得 152136；合入 PR 52 与 main 后 GitHub 在 `32db5f9c` 上量得 152978，协调者定合并后以上限 153600 为准
+- [x] 3.2 改设计基线两处，核对写作预览没有走样（Req: 文章页版面；Verify: 阅读 diff，`write-preview.spec.ts`）；GitHub 在 211aabb5 上 `write-preview.spec.ts` 通过，`post-images.spec.ts` 查出预览的目录链接小于 44×44；已改样式，本机用构建好的网站加假接口在 320、375、1280 量得 48×48，GitHub 在 `32db5f9c` 上端到端全部通过
