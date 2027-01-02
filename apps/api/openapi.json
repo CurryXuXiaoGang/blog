@@ -1168,6 +1168,10 @@
       },
       "MyData": {
         "properties": {
+          "downloadSpent": {
+            "title": "Downloadspent",
+            "type": "boolean"
+          },
           "imagesAvailable": {
             "title": "Imagesavailable",
             "type": "boolean"
@@ -1184,7 +1188,8 @@
         "required": [
           "isOwner",
           "retryAfterSeconds",
-          "imagesAvailable"
+          "imagesAvailable",
+          "downloadSpent"
         ],
         "title": "MyData",
         "type": "object"
@@ -3450,6 +3455,17 @@
             },
             "description": "Successful Response"
           },
+          "206": {
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Partial Content"
+          },
           "400": {
             "content": {
               "application/problem+json": {
@@ -3499,6 +3515,16 @@
               }
             },
             "description": "Content Too Large"
+          },
+          "416": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Range Not Satisfiable"
           },
           "429": {
             "content": {
