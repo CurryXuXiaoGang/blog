@@ -4,6 +4,15 @@
 import AxeBuilder from '@axe-core/playwright'
 import { test, expect, type Page } from '@playwright/test'
 import { refreshCount, resetFakeAuth, signIn } from './auth'
+import {
+  addresses,
+  expectWithout,
+  OFFLINE_CANCEL,
+  postIds,
+  REACTIONS,
+  SITE,
+  written,
+} from './reactions'
 import { clearPosts, seedFavorites, seedPosts, unpublish } from './seed'
 
 test.beforeEach(() => resetFakeAuth())
@@ -23,10 +32,6 @@ function seed(n = 1, title = (i: number) => `示例：第 ${i} 篇`): void {
 const like = (page: Page) => page.getByRole('button', { name: /^点赞/ })
 const favorite = (page: Page) => page.getByRole('button', { name: '收藏', exact: true })
 const viewFavorites = (page: Page) => page.getByRole('link', { name: '查看我的收藏' })
-
-/** Resolves when the page's next write has been answered. */
-const written = (page: Page) =>
-  page.waitForResponse((r) => ['PUT', 'DELETE'].includes(r.request().method()) && r.ok())
 
 /** Lets the reader have favorited p1 to pn; pn is the newest. */
 const favoriteAll = (n: number) =>
@@ -142,7 +147,7 @@ test('登录服务不可达：点收藏后可以重试，没有登录链接', as
 test('保存失败：回到点击前，重试后保存', async ({ page, context }) => {
   seed()
   await signIn(context, 'reader')
-  await page.route('**/me/posts/p1/like', (route) => route.fulfill({ status: 500 }), { times: 1 })
+  await page.route(`**${REACTIONS}`, (route) => route.fulfill({ status: 500 }), { times: 1 })
   await page.goto('/posts/p1/')
   await like(page).click()
   await expect(page.getByText('没有保存成功')).toBeVisible()
@@ -248,6 +253,134 @@ test('下线后在 /me 单独取消点赞和收藏', async ({ page, context }) =
   await expect(page.getByText('还没有收藏')).toBeVisible()
   await expect(section).toHaveCount(0)
 })
+
+const WORDS = {
+  zh: {
+    locale: 'zh-CN',
+    lang: 'zh-CN',
+    group: '点赞和收藏',
+    like: '点赞',
+    favorite: '收藏',
+    viewFavorites: '查看我的收藏',
+    me: '我的',
+    favorites: '我的收藏',
+    noFavorites: '还没有收藏',
+    offline: '已下线文章的点赞和收藏',
+    offlinePost: '这篇文章已下线',
+    likedOn: /^点赞于 \d{4}-\d\d-\d\d$/,
+    favoritedOn: /^收藏于 \d{4}-\d\d-\d\d$/,
+    unlike: '取消点赞',
+    unfavorite: '取消收藏',
+    unliked: '已取消点赞',
+    unfavorited: '已取消收藏',
+  },
+  en: {
+    locale: 'en-US',
+    lang: 'en',
+    group: 'Like and favorite',
+    like: 'Like',
+    favorite: 'Favorite',
+    viewFavorites: 'View my favorites',
+    me: 'My page',
+    favorites: 'My favorites',
+    noFavorites: 'No favorites yet',
+    offline: 'Likes and favorites on posts taken offline',
+    offlinePost: 'This post has been taken offline',
+    likedOn: /^Liked on \d{4}-\d\d-\d\d$/,
+    favoritedOn: /^Added on \d{4}-\d\d-\d\d$/,
+    unlike: 'Unlike',
+    unfavorite: 'Remove',
+    unliked: 'Like removed',
+    unfavorited: 'Removed from favorites',
+  },
+}
+
+for (const [language, words] of Object.entries(WORDS)) {
+  test.describe(`界面语言 ${language}`, () => {
+    test.use({ locale: words.locale })
+
+    test('点赞收藏的请求网址不含文章 / 走一遍', async ({ page, context }) => {
+      // Unlike any other word, so that finding it in an address means the post.
+      const slug = `quokka-lighthouse-${language}`
+      // An account of its own: the limit on writes counts per account, across the tests.
+      const account = `walrus-reader-${language}`
+      seedPosts([{ slug, title: '示例', publishedAt: '2026-11-01T00:00:00Z' }])
+      const ids = await postIds(page, 1)
+      await signIn(context, 'reader', { account })
+
+      // Opening an article reads it by its address, and counts the view 5 seconds later. Both are
+      // over before the first click, so nothing has to be left out of what is recorded after it.
+      const own = page.waitForResponse(`**/api/v1/me/posts/${slug}`)
+      const counted = page.waitForResponse(`**/api/v1/posts/${slug}/views`)
+      await page.goto(`/posts/${slug}/`)
+      await Promise.all([own, counted])
+      await page.waitForLoadState('networkidle')
+      await expect(page.locator('html')).toHaveAttribute('lang', words.lang)
+
+      const group = page.getByRole('group', { name: words.group, exact: true })
+      const buttons = group.getByRole('button')
+      const link = group.getByRole('link')
+      const shows = async (likes: 0 | 1, favorited: boolean) => {
+        await expect(buttons).toHaveText([`${words.like} ${likes}`, words.favorite])
+        await expect(buttons.first()).toHaveAttribute('aria-pressed', String(likes === 1))
+        await expect(buttons.last()).toHaveAttribute('aria-pressed', String(favorited))
+        await expect(link).toHaveCount(favorited ? 1 : 0)
+        if (favorited) await expect(link).toHaveText(words.viewFavorites)
+      }
+      const press = async (name: string) => {
+        const answer = written(page)
+        await group.getByRole('button', { name, exact: true }).click()
+        await answer
+      }
+      await shows(0, false)
+
+      const asked = addresses(page)
+      await press(`${words.like} 0`)
+      await shows(1, false)
+      await press(`${words.like} 1`)
+      await shows(0, false)
+      await press(words.favorite)
+      await shows(0, true)
+      await press(words.favorite)
+      await shows(0, false)
+      await press(`${words.like} 0`)
+      await shows(1, false)
+      await press(words.favorite)
+      await shows(1, true)
+
+      unpublish(slug)
+      await link.click()
+      await expect(page).toHaveURL('/me')
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(words.me)
+      await expect(
+        page
+          .getByRole('region', { name: words.favorites, exact: true })
+          .getByText(words.noFavorites, { exact: true }),
+      ).toBeVisible()
+      const section = page.getByRole('region', { name: words.offline, exact: true })
+      const items = section.getByRole('listitem')
+      await expect(items).toHaveCount(2)
+      await expect(items.getByText(words.offlinePost, { exact: true })).toHaveCount(2)
+      await expect(items.getByText(words.likedOn)).toHaveCount(1)
+      await expect(items.getByText(words.favoritedOn)).toHaveCount(1)
+
+      for (const [name, said, left] of [
+        [words.unlike, words.unliked, 1],
+        [words.unfavorite, words.unfavorited, 0],
+      ] as const) {
+        const answer = written(page)
+        await section.getByRole('button', { name, exact: true }).click()
+        await answer
+        await expect(section.getByText(said, { exact: true })).toBeVisible()
+        await expect(items).toHaveCount(left)
+      }
+
+      expect(asked.filter((address) => address === `${SITE}${REACTIONS}`)).toHaveLength(6)
+      expect(asked.filter((address) => address === `${SITE}${OFFLINE_CANCEL}`)).toHaveLength(2)
+      expectWithout(asked, [slug, ...ids, account])
+    })
+  })
+}
 
 test('未登录打开 /me：需要登录，没有收藏内容，不被收录', async ({ page, request }) => {
   const html = await (await request.get('/me')).text()

@@ -5,6 +5,7 @@ stop, and in the markers of deleted accounts."""
 from __future__ import annotations
 
 import logging
+import re
 import time
 import uuid
 from collections.abc import Generator
@@ -16,6 +17,8 @@ from sqlalchemy import Text, literal_column, select, table, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.interactions.models import PostFavorite, PostLike
+from app.content.models import PostStatus
 from app.core.readers.models import DeletedAccount
 from app.core.writers import GUIDELINES_VERSION, stop_writing
 from tests.auth_keys import jwks
@@ -33,12 +36,14 @@ from tests.integration.admin_client import (
 )
 from tests.integration.posts_factory import make_post
 from tests.integration.reader_client import OTHER_READER, PROBE, READER, probe_app, reader_token
-from tests.service_logs import served
+from tests.service_logs import served, traces_of
 
 _POSTS = "/api/v1/admin/posts"
 _PUBLIC = "/api/v1/posts"
-_LIKE = "/api/v1/me/posts/hello/like"
-_FAVORITE = "/api/v1/me/posts/hello/favorite"
+_REACTIONS = "/api/v1/me/reactions"
+_CANCEL = "/api/v1/me/offline-reactions/cancel"
+_LIKED = {"slug": "hello", "kind": "like", "on": True}
+_KEPT = {"slug": "hello", "kind": "favorite", "on": True}
 _EXPORT = "/api/v1/me/export"
 _ADMIN = "/api/v1/admin"
 _START = "/api/v1/me/writing"
@@ -289,7 +294,7 @@ async def test_读者操作的日志__点赞收藏与导出直到被限流(
         app.state.token_verifier.http = keys
         assert logging.getLogger().level == logging.DEBUG
         client.headers.update({"Cookie": f"cx_access={liker}", "Origin": SITE})
-        reactions = [await client.put((_LIKE, _FAVORITE)[n % 2]) for n in range(32)]
+        reactions = [await client.post(_REACTIONS, json=(_LIKED, _KEPT)[n % 2]) for n in range(32)]
         client.headers.update({"Cookie": f"cx_access={exporter}"})
         exports = [await client.get(_EXPORT) for _ in range(6)]
 
@@ -299,7 +304,7 @@ async def test_读者操作的日志__点赞收藏与导出直到被限流(
     captured = capsys.readouterr()
     logged = captured.out + captured.err
     # the search looks at the real thing: every request is in the access log, the refused ones too
-    for path in (_LIKE, _FAVORITE, _EXPORT):
+    for path in (_REACTIONS, _EXPORT):
         assert path in logged
     assert "429" in logged
     # and the account did act
@@ -309,6 +314,64 @@ async def test_读者操作的日志__点赞收藏与导出直到被限流(
         for secret in (account, used, *used.split(".")[1:]):
             assert secret not in logged
             assert all(secret not in r.text for r in [*reactions, *exports])
+
+
+@pytest.mark.usefixtures("_restore_log_level")
+async def test_读者操作的日志__点赞收藏的网址固定且不含文章(
+    postgres_url: str, db_session: AsyncSession, capsys: pytest.CaptureFixture[str]
+) -> None:
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    marked = datetime(2026, 1, 2, 3, 4, 5, 123456, tzinfo=UTC)
+    slug, gone_slug = "qzv-marker-slug", "qzw-marker-gone"
+    post = await make_post(db_session, slug, published_at=now)
+    gone = await make_post(db_session, gone_slug, status=PostStatus.UNPUBLISHED, published_at=now)
+    db_session.add_all(
+        kind(post_id=gone.id, user_id=READER, created_at=marked)
+        for kind in (PostLike, PostFavorite)
+    )
+    await db_session.commit()
+    app = build_app(postgres_url, reactions_enabled=True, log_level="DEBUG")
+    app.state.clock = lambda: now
+    serve_keys = httpx.MockTransport(lambda _: httpx.Response(200, json=jwks(JWK)))
+    reactions = [
+        {"slug": slug, "kind": kind, "on": on}
+        for kind in ("like", "favorite")
+        for on in (True, False)
+    ]
+    cancels = [{"kind": kind, "reactedAt": marked.isoformat()} for kind in ("like", "favorite")]
+    wrong: list[tuple[str, dict[str, object]]] = [
+        (_REACTIONS, {**reactions[0], "on": "true"}),
+        (_REACTIONS, {**reactions[0], slug: slug}),
+        (_REACTIONS, {**reactions[0], "slug": gone_slug}),
+        (_CANCEL, {**cancels[0], "slug": slug}),
+        (_CANCEL, {"kind": slug, "reactedAt": f"{marked.isoformat()}?"}),
+    ]
+    # no page is read and no state asked for: those addresses do name the post
+    async with served(app) as client, httpx.AsyncClient(transport=serve_keys) as keys:
+        assert (await client.get("/healthz")).status_code == 200
+        app.state.token_verifier.http = keys
+        assert logging.getLogger().level == logging.DEBUG
+        client.headers.update({"Cookie": f"cx_access={reader_token()}", "Origin": SITE})
+        calls = [(_REACTIONS, body) for body in reactions] + [(_CANCEL, body) for body in cancels]
+        done = [await client.post(url, json=body) for url, body in calls]
+        refused = [await client.post(url, json=body) for url, body in wrong]
+        while not app.state.reaction_minute_rate.take(READER, now):
+            pass
+        limited = [await client.post(url, json=body) for url, body in calls]
+
+    assert [r.status_code for r in done] == [200] * 4 + [204] * 2
+    assert [r.status_code for r in refused] == [400, 400, 404, 400, 400]
+    assert [r.status_code for r in limited] == [429] * 6
+    captured = capsys.readouterr()
+    logged = captured.out + captured.err
+    # every one of them is in the access log, under one of the two addresses and nothing more
+    asked = re.findall(r"(POST \S+) HTTP/", logged)
+    assert len(asked) == len([*done, *refused, *limited])
+    assert set(asked) == {f"POST {_REACTIONS}", f"POST {_CANCEL}"}
+    for secret in (slug, gone_slug, marked.isoformat(), str(marked), "03:04:05.123456"):
+        assert traces_of(secret, logged) == []
+    for secret in (str(post.id), post.id.hex, str(gone.id), gone.id.hex, READER):
+        assert secret not in logged
 
 
 @pytest.mark.usefixtures("_restore_log_level")
@@ -351,7 +414,8 @@ async def test_受邀作者的编号只在归属与名单里__也点赞收藏时
     async with admin_client(postgres_url, app=app, cookie=used) as client:
         created = await client.post(_POSTS, json={"id": post_id, **content})
         await publish_as_owner_approved(app, client, post_id)
-        responses = [created, await client.put(_LIKE), await client.put(_FAVORITE)]
+        reactions = [await client.post(_REACTIONS, json=body) for body in (_LIKED, _KEPT)]
+        responses = [created, *reactions]
 
     assert [r.status_code for r in responses] == [201, 200, 200]
     assert await _columns_holding(db_session, WRITER, used) == _OWNERSHIP | {
