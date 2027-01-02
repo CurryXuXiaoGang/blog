@@ -112,6 +112,25 @@ PostgreSQL 16.16 容器。200 位作者（含账号编号为空的站长）、50
 
 回归：账号通知、关注、点赞、读者数据、作者离开、审核相关的 12 个集成文件 407 passed；`tests/unit` 977 passed；ruff、format、mypy 通过。
 
+### Task 6：「喜欢」页签与 /following（2027-01-02，代码是 `e614cd8b`）
+
+先红：首页与分类页没有「喜欢」、`next.config` 名单少 `/following`、`followingOf` 不存在，7 failed、192 passed；`following/page.test.tsx` 与 `FollowingList.test.tsx` 因为页面和组件不存在而整份失败。端到端用例写在实现之后，没有先红。
+
+| 命令 | 结果 |
+|---|---|
+| `vitest run src/app src/features/author-follows src/features/post-listing src/next-config.test.ts src/styles src/lib/list-sort.test.ts` | 27 个文件、560 passed |
+| `tsc --noEmit`；改过文件的 eslint 与 prettier | 通过 |
+| `make e2e E2E_ARGS="e2e/follows.spec.ts e2e/post-listing.spec.ts e2e/post-browsing.spec.ts"` | 150 passed（follows 30、post-listing 68、post-browsing 52） |
+
+端到端前两次：
+
+- 第一次 147 passed、3 failed：英文 320px 浅深两色，分页链接「Next」宽 31.8px，小于 44（改 `.pageStep`）；带与不带登录 Cookie 的文章页 HTML 不同，核对是同样的内容行、顺序不同（Next 按完成先后发送），用例改为按行排序后比较。
+- 第二次 150 passed。之后看截图发现英文 320px 下三个页签折成两行，改页签间距并加断言「页签在同一行」（这条断言没有单独跑出过红）；上表是改完以后的第三次。
+
+`e2e/follows.spec.ts` 在 Task 5 第三轮修复（`4fedab91`）之后没有单独重跑，本次这一份连同作者主页的用例全部通过，代码是 `e614cd8b`。
+
+开关关着的 `/following` 只在 Vitest 证明（端到端的栈开关是开着的）：页面抛出与不存在地址相同的 404，元信息为空。响应头不同一处：`/following` 不论开关都带 `frame-ancestors 'none'`。
+
 ## OpenSpec Verify
 
 ## Baseline Compliance
