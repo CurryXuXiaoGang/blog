@@ -12,7 +12,7 @@
 | `pnpm --dir apps/web typecheck` / `lint` / `format:check` | 无错误 |
 | `API_INTERNAL_URL=http://127.0.0.1:8417 pnpm --dir apps/web build` | 退出码 0 |
 
-`make check`（含后端测试、接口契约、部署检查）与整套端到端：**由 PR 的 CI 跑，待补**。本机没有跑。
+`make check`（含后端测试、接口契约、部署检查）与整套端到端：本机没有跑；GitHub 在 `a5259027` 上都通过，见下面「GitHub 的结果」。
 
 ### 先失败后通过（`vitest run src/features/post-views`）
 
@@ -33,7 +33,7 @@
 
 - 假接口原样：**11 条全部失败**。假接口不保存阅读量、没有 `/stats`，页面上没有种子给的数字。开跑时一分钟负载 66.8，超过任务书的 60，当时没有等。
 - 假接口临时加上存取阅读量（跑完已还原，`cmp` 一致）：11 passed。
-- 真实环境（`scripts/e2e.sh`，点赞开）：由 PR 的 CI 跑，待补。「没下到」一条要求点赞开着。
+- 真实环境（`scripts/e2e.sh`，点赞开）：GitHub 在 `a5259027` 上通过（889 passed，10 skipped）。「没下到」一条要求点赞开着。
 
 ### 首屏字节（`node .superpowers/slim/list.cjs`，gzip）
 
@@ -96,8 +96,6 @@
 ### GitHub 的结果（`a5259027`）
 
 check、security 通过；make-check 通过（后端 3339 passed，网页 4023 passed）；端到端通过（889 passed，10 skipped），第一次就过，没有重跑。文章页首屏脚本 148988 字节。
-
-上面写「待补」的，以这里为准。
 
 ## OpenSpec Verify
 
