@@ -212,11 +212,17 @@ test.describe('首页的写文章入口', () => {
         await restore(page)
         await expect(entry(page)).toBeVisible()
         // From one account straight to another: it stays through the wait and after the answer.
-        const answered = page.waitForResponse(ASK)
+        // Why a language: both are signed in, so only it shows that the new answer was applied.
+        await setAccount({ language: 'en' })
         await context.clearCookies({ name: /^cx_/ })
         await signIn(context, 'author')
         await restore(page)
-        await answered
+        // Why a pause: as above.
+        await page.waitForTimeout(500)
+        expect(await entry(page).isVisible()).toBe(true)
+        await expect(
+          page.getByRole('banner').getByRole('link', { name: 'Account', exact: true }),
+        ).toBeVisible()
         await expect(entry(page)).toBeVisible()
       })
 
