@@ -1494,14 +1494,13 @@ async def test_作者离开以后__退出与关注同时到(
     await seed_writer(db_session)
     await make_post(db_session, "hello", published_at=AT, user_id=WRITER)
     app = _following_app(postgres_url)
-    # the notice erases the writer's own follows before anything else, and would be held there
-    # with the profile still in place; the list of writers is its last statement
-    held = "authors" if how == "notice" and not follow_first else "author_follows"
 
     async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
         follow, going = _follow(writer), _go(writer, how)
         responses = await overlapped(
-            db_session, *((follow, going) if follow_first else (going, follow)), table=held
+            db_session,
+            *((follow, going) if follow_first else (going, follow)),
+            table="author_follows",
         )
 
     followed, left = responses if follow_first else reversed(responses)
@@ -1514,8 +1513,8 @@ async def test_作者离开以后__退出与关注同时到(
 async def test_作者离开以后__关注进行中账号注销(
     postgres_url: str, db_session: AsyncSession
 ) -> None:
-    """The case `overlapped` cannot make: a table lock stops the notice at its first write, before
-    it reaches the profile. Here the follow is held on the follower's own row instead."""
+    """The follow is held between reaching the profile and storing the follow, on the follower's
+    own row: no table lock holds the notice up, so whatever it waits for is the follow."""
     await seed_writer(db_session)
     await make_post(db_session, "hello", published_at=AT, user_id=WRITER)
     db_session.add(Reader(user_id=OTHER_READER))

@@ -521,7 +521,10 @@ async def test_账号注销后处理作者内容__移除作者期间不能新关
     assert (await stored_rows(db_session))["author_follows"] == []
 
 
-@pytest.mark.parametrize("way", ["删除自己的数据", "退出写作", "注销", "站长注销", "读者注销"])
+@pytest.mark.parametrize(
+    "way",
+    ["删除自己的数据", "退出写作", "注销", "站长注销", "读者注销", "removed 注销", "departed 注销"],
+)
 async def test_账号注销后处理作者内容__关注记录按账号与作者的顺序锁住(
     login_service: httpx.AsyncClient,
     signed_in: dict[str, httpx.AsyncClient],
@@ -548,7 +551,9 @@ async def test_账号注销后处理作者内容__关注记录按账号与作者
         kept = own if way == "退出写作" else []
         held = 1 if way == "退出写作" else 2
     else:
-        who = AUTHOR if way == "站长注销" else _FAN
+        who = {"删除自己的数据": _FAN, "站长注销": AUTHOR, "读者注销": _FAN}.get(
+            way, way.split()[0]
+        )
         erased, kept, held = [(who, first), (who, second), (who, third)], [], 1
     # stored backwards, so that the table's own order is not the expected one
     await _follows(db_session, *reversed(erased), *kept)
@@ -565,7 +570,7 @@ async def test_账号注销后处理作者内容__关注记录按账号与作者
         if way == "退出写作":
             leave = {"keepPublished": False, "confirm": True}
             return await signed_in[WRITER].post(_LEAVE, json=leave)
-        account = {"注销": WRITER, "站长注销": AUTHOR, "读者注销": _FAN}[way]
+        account = WRITER if way == "注销" else who
         return await _notify(login_service, account)
 
     request = asyncio.ensure_future(erase())
