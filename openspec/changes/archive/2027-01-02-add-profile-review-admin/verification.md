@@ -274,11 +274,14 @@ GitHub：`6b9d1377` 的 ci 成功（run 53224727258）。PR 现在和 `main` 冲
   - 失败的是 `apps/web/e2e/site-icons.spec.ts:86`「文章页与作者主页声明三个图标」：`/authors/icon-writer/` 期望 200，实际 404。
   - 原因是两边行为撞在一起，文本没有冲突：这个用例来自 `main`（PR 44），造的是一个没有任何文章的作者；`b61cafc8`（随 PR 62 进来，`main` 没有）让这样的主页在第一篇公开之前是 404（`content/authors/repositories.py` 的 `find_author`）。合并保留了产品行为，旧用例没有跟上。
   - 建议：给这个用例的作者加一篇已公开的文章。不是改回产品行为。
+  - 处理：由 PR 63 的 `5f8b8f80` 解决，整套检查在 `00e303ce` 上全过。
 
 ### WARNING
 
 - **W5 PR 又和 `main` 冲突（`mergeStateStatus: DIRTY`）。** 归档之后 `main` 合入了 PR 52（`ce43c7fb`）。GitHub 这样报；本机 `git merge-tree cb2d7890 origin/main` 退出码 0、没有列出冲突文件，两者不一致，原因没有查。解完后整套检查要重跑。
+  - 处理：不单独合并 PR 65，这个冲突不用解。
 - **W6 四窗口用例最后一步的断言是空的：换成作者的窗口也照样通过。** 场景「我的文章」是乙打开 `/write` 看不到甲的文章，用例确实用乙的窗口（`open-writing-acceptance.spec.ts:346-347`），但只断言「看不到标题」，没有先确认列表已经读出来：把这两行换成甲（作者本人，列表里应当有这篇）的窗口，整条仍 `1 passed`。说明这条断言在列表还没渲染时就通过了，证明不了任何事。「我的文章」另有后端用例 `test_文章管理列表__只列自己的`（`test_admin_ownership.py:82`）覆盖。建议：先断言列表或空状态已出现，再断言没有这个标题。
+  - 处理：由 PR 72 解决。
 
 ### SUGGESTION
 
