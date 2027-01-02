@@ -405,7 +405,7 @@ deploy/deploy.sh release
 
 ## 关注开关
 
-后端配置项 `AUTHOR_FOLLOWS_ENABLED`，应用默认 `false`，`cfn/app.yaml` 没有设它，所以线上是关着的。作者资料开关（`AUTHOR_PROFILES_ENABLED`）关着时等于关。关着时没有「关注」按钮和「喜欢」页签，`/following` 是 404，`/me` 不变，导出里的 `follows` 是空的（开过又关掉时除外）。
+后端配置项 `AUTHOR_FOLLOWS_ENABLED`，应用默认 `false`，`cfn/app.yaml` 没有设它，所以线上是关着的。作者资料开关（`AUTHOR_PROFILES_ENABLED`）关着时等于关。关着时没有「关注」按钮和「喜欢」页签，`/following` 是 404，导出里的 `follows` 是空的（开过又关掉时除外）。`/me` 读关注名单得到 404 时与原来一样；这次读取超过 1 秒会写「正在读取」，失败（接口报错、断网、限流）会写「暂时读不出来」等现有的话与「重试」，都不提关注。
 
 打开的办法：在 `cfn/app.yaml` 后端容器的 `Environment` 里加上这一项、值为 `'true'`（同步改 `tests/assert_templates.py`），走一次发布。
 
