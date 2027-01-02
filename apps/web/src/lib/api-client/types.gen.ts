@@ -1095,13 +1095,68 @@ export type PostLink = {
 };
 
 /**
+ * PostListItem
+ */
+export type PostListItem = {
+    author: Byline | null;
+    /**
+     * Coverimageurl
+     */
+    coverImageUrl: string | null;
+    /**
+     * Language
+     */
+    language: 'zh' | 'en';
+    /**
+     * Likes
+     */
+    likes: number | null;
+    /**
+     * Publishedat
+     */
+    publishedAt: string;
+    /**
+     * Readingminutes
+     */
+    readingMinutes: number;
+    /**
+     * Slug
+     */
+    slug: string;
+    /**
+     * Summary
+     */
+    summary: string;
+    /**
+     * Tags
+     */
+    tags: Array<string>;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Updatedat
+     */
+    updatedAt: string;
+    /**
+     * Url
+     */
+    url: string;
+    /**
+     * Views
+     */
+    views: number | null;
+};
+
+/**
  * PostPage
  */
 export type PostPage = {
     /**
      * Items
      */
-    items: Array<PostSummary>;
+    items: Array<PostListItem>;
     /**
      * Page
      */
@@ -1120,49 +1175,6 @@ export type PostPage = {
  * PostStatus
  */
 export type PostStatus = 'draft' | 'published' | 'unpublished';
-
-/**
- * PostSummary
- */
-export type PostSummary = {
-    author: Byline | null;
-    /**
-     * Coverimageurl
-     */
-    coverImageUrl: string | null;
-    /**
-     * Language
-     */
-    language: 'zh' | 'en';
-    /**
-     * Publishedat
-     */
-    publishedAt: string;
-    /**
-     * Readingminutes
-     */
-    readingMinutes: number;
-    /**
-     * Slug
-     */
-    slug: string;
-    /**
-     * Summary
-     */
-    summary: string;
-    /**
-     * Title
-     */
-    title: string;
-    /**
-     * Updatedat
-     */
-    updatedAt: string;
-    /**
-     * Url
-     */
-    url: string;
-};
 
 /**
  * ProblemDetails

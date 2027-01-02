@@ -86,6 +86,7 @@ const config = [
       'src/lib/category-labels.ts',
       'src/lib/i18n/messages.ts',
       'src/features/post-authoring/messages.ts',
+      'src/features/post-listing/messages.ts',
       'src/features/post-listing/categoryLabels.ts',
       'src/features/blog-admin/messages.ts',
       'src/features/blog-admin/entryMessages.ts',

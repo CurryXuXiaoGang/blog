@@ -19,6 +19,7 @@ from app.content.schemas import (
     MonthList,
     PostDetail,
     PostLink,
+    PostListItem,
     PostPage,
     PostSummary,
     TagCount,
@@ -112,6 +113,8 @@ async def list_posts(
     language: Language | None = None,
     author: str | None = None,
     with_authors: bool,
+    with_views: bool,
+    with_likes: bool,
 ) -> PostPage:
     key = None if tag is None else _wanted_key(tag)
     # nobody is found with the feature off, nor by what cannot be a handle (NUL included)
@@ -131,14 +134,26 @@ async def list_posts(
             month=month,
             language=language,
             author=author,
+            with_views=with_views,
+            with_likes=with_likes,
         )
         if offset < total
         else []
     )
     return PostPage(
         items=[
-            _summary(post, slug, _byline(post, profile, with_authors=with_authors), public_site_url)
-            for post, slug, profile in rows
+            PostListItem(
+                **_summary(
+                    row.Post,
+                    row.slug,
+                    _byline(row.Post, row.AuthorProfile, with_authors=with_authors),
+                    public_site_url,
+                ).model_dump(),
+                tags=row.Post.tags,
+                views=row.views,
+                likes=row.likes,
+            )
+            for row in rows
         ],
         page=page,
         page_size=page_size,
