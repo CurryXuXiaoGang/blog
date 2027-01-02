@@ -78,6 +78,7 @@ test('导出：下载的文件含本人的记录，下线的文章没有标题�
       { slug: null, title: null, favoritedAt: time },
       { slug: 'p1', title: '示例：p1', favoritedAt: time },
     ],
+    follows: [],
     comments: [],
     reports: [],
     blocked: false,
@@ -122,7 +123,7 @@ test('确认删除：点赞数减 1，收藏列表为空', async ({ page, contex
   await button(page, '删除我的数据').click()
   await button(page, '确认删除').click()
 
-  await expect(page.getByText('已删除你的点赞、收藏和昵称')).toBeVisible()
+  await expect(page.getByText('已删除你的点赞、收藏、关注和昵称')).toBeVisible()
   await expect(page.getByText('还没有收藏')).toBeVisible()
   await expect(page.getByRole('link', { name: '示例：p1' })).toHaveCount(0)
   expect(await likes(page, 'p1')).toBe(0)
@@ -164,7 +165,7 @@ test('点赞收藏的请求网址不含文章 / 我的页列表里取消', async
   await expect(page.getByText('已导出，文件名是 blog-data.json')).toBeVisible()
   await button(page, '删除我的数据').click()
   await button(page, '确认删除').click()
-  await expect(page.getByText('已删除你的点赞、收藏和昵称')).toBeVisible()
+  await expect(page.getByText('已删除你的点赞、收藏、关注和昵称')).toBeVisible()
   await expect(page.getByText('还没有收藏')).toBeVisible()
 
   expect(asked).toEqual(
@@ -206,7 +207,7 @@ test('点赞收藏关闭时：仍可删除；未登录只有一个「需要登�
   await page.goto('/me')
   await button(page, '删除我的数据').click()
   await button(page, '确认删除').click()
-  await expect(page.getByText('已删除你的点赞、收藏和昵称')).toBeVisible()
+  await expect(page.getByText('已删除你的点赞、收藏、关注和昵称')).toBeVisible()
   await expect(page.getByRole('heading', { name: '我的收藏' })).toHaveCount(0)
 })
 
@@ -235,7 +236,7 @@ test('只用键盘：展开、取消、再展开并确认删除', async ({ page,
   await page.keyboard.press('Space')
   await page.keyboard.press('Tab')
   await page.keyboard.press('Enter')
-  await expect(page.getByText('已删除你的点赞、收藏和昵称')).toBeVisible()
+  await expect(page.getByText('已删除你的点赞、收藏、关注和昵称')).toBeVisible()
   await expect(page.getByRole('heading', { name: '我的数据' })).toBeFocused()
 })
 

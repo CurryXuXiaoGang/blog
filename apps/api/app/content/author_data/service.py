@@ -14,6 +14,7 @@ from app.content.author_data import export, repositories
 from app.content.author_data.downloads import ExportCounts
 from app.content.author_data.schemas import MyData
 from app.content.authors.repositories import has_been_published
+from app.content.follows import repositories as follows
 from app.content.media.models import Media
 from app.content.media.service import RECOVERY, object_key, trash_key
 from app.content.review.repositories import delete_reviews_of
@@ -34,8 +35,12 @@ logger = logging.getLogger(__name__)
 _SWEEP_SECONDS = 3600
 
 
-async def remove_author(session: AsyncSession, user_id: str, *, keep_published: bool) -> None:
+async def remove_author(
+    session: AsyncSession, user_id: str, *, keep_published: bool, with_follows: bool = False
+) -> None:
     """Remove what one account wrote, and its id with it. Does not commit; may run again.
+
+    With `with_follows`, whom the account follows goes too, for one whose profile is removed.
 
     ValueError for an empty id or a marker: the first would be read as nobody's (the site owner),
     the others would reach what authors who already left have left behind.
@@ -56,6 +61,13 @@ async def remove_author(session: AsyncSession, user_id: str, *, keep_published: 
     if seen_by_readers:  # an address nobody ever saw is simply free again
         for handle in await repositories.list_handles(session, user_id):
             await repositories.retire_handle(session, handle)
+    # only here, right before the profile goes: locking it earlier would hold it while waiting for
+    # reviews, posts and images, an order other writes of an author do not share
+    if profile_id := await repositories.lock_profile(session, user_id):
+        # a statement of its own, so that it sees a follow committed while the lock was awaited
+        await follows.erase_followers(
+            session, profile_id, and_follows_of=user_id if with_follows else None
+        )
     await repositories.delete_profile(session, user_id)
     await repositories.delete_member(session, user_id)
 
@@ -85,7 +97,7 @@ def account_cleanup(owner_id: str | None) -> AccountCleanup:
         # by itself, whatever ran before: the row of an account that is just starting cannot be
         # seen yet, let alone locked (add-open-writing D8)
         await lock_account(session, account_id)
-        await remove_author(session, account_id, keep_published=False)
+        await remove_author(session, account_id, keep_published=False, with_follows=True)
         await forget_stop(session, account_id)  # leaving keeps it
 
     return cleanup

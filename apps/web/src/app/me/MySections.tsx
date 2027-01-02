@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
+import { MyFollows } from '@/features/author-follows'
 import { Favorites, Notice, OfflineReactions, useRestored } from '@/features/post-reactions'
 import styles from '@/features/post-reactions/reactions.module.css'
 import { DataSection } from '@/features/reader-data'
@@ -21,6 +22,8 @@ function Visit({ page }: { page: number }) {
   const [erased, setErased] = useState(0)
   // Goes up when a favorite's post was found to be offline.
   const [moved, setMoved] = useState(0)
+  // Only a list of follows that was read says that they are switched on.
+  const [follows, setFollows] = useState(false)
   const notice = useRef<HTMLDivElement>(null)
   const sections = useRef<HTMLDivElement>(null)
 
@@ -58,7 +61,21 @@ function Visit({ page }: { page: number }) {
             <>
               {/* Prefixed: the numbers alone can equal the favorites' key. */}
               <OfflineReactions key={`offline ${erased} ${moved}`} onSignedOut={signedOut} />
-              <DataSection onErased={() => setErased((n) => n + 1)} onSignedOut={signedOut} />
+              <MyFollows
+                key={`follows ${erased}`}
+                on={follows}
+                onRead={setFollows}
+                // On to what comes next, the reader's data, which is always last.
+                onGone={() =>
+                  sections.current?.querySelector<HTMLElement>(':scope > :last-child h2')?.focus()
+                }
+                onSignedOut={signedOut}
+              />
+              <DataSection
+                follows={follows}
+                onErased={() => setErased((n) => n + 1)}
+                onSignedOut={signedOut}
+              />
             </>
           )}
         </div>

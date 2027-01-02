@@ -21,8 +21,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.routing import iter_route_contexts
 from moto import mock_aws
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.authors.models import AuthorProfile
+from app.content.follows.models import AuthorFollow
 from tests.auth_keys import sign
 from tests.image_samples import jpeg, png
 from tests.integration.admin_client import (
@@ -80,6 +83,8 @@ _OUTLETS: dict[str, set[str]] = {
     "收藏列表": {"GET /api/v1/me/favorites"},
     "读者的数据导出": {"GET /api/v1/me/export"},
     "下线文章上的记录": {"GET /api/v1/me/offline-reactions"},
+    "喜欢": {"GET /api/v1/me/follows/posts"},
+    "关注的人": {"GET /api/v1/me/follows"},
     "图片地址": {"GET /api/v1/media/{name}"},
 }
 # Served to anybody too, but they tell nothing of any post.
@@ -90,6 +95,9 @@ _NO_OUTLET = {
     "DELETE /api/v1/me/data",
     # answered without looking at any post: 204 whether or not there was a record
     "POST /api/v1/me/offline-reactions/cancel",
+    # they say where the reader stands with an author, and show nothing of any post
+    "PUT /api/v1/me/follows",
+    "POST /api/v1/me/follows/state",
     # only the version of the guidelines, and the caller's own profile
     "GET /api/v1/open-writing",
     "POST /api/v1/me/writing",
@@ -111,12 +119,14 @@ _CONSOLE = {
 
 # The parts of a public post that each outlet shows; the outlets left out show numbers only.
 _SHOWN = {
-    "首页": {"title", "summary", "address", "tag"},
-    "最热": {"title", "summary", "address", "tag"},
-    "排行榜": {"title", "summary", "address", "tag"},
-    "标签页": {"title", "summary", "address", "tag"},
-    "按月归档": {"title", "summary", "address", "tag"},
-    "按作者": {"title", "summary", "address", "tag"},
+    "首页": {"title", "summary", "address", "tag", "image"},
+    # the reader asking follows the writer
+    "喜欢": {"title", "summary", "address", "tag", "image"},
+    "最热": {"title", "summary", "address", "tag", "image"},
+    "排行榜": {"title", "summary", "address", "tag", "image"},
+    "标签页": {"title", "summary", "address", "tag", "image"},
+    "按月归档": {"title", "summary", "address", "tag", "image"},
+    "按作者": {"title", "summary", "address", "tag", "image"},
     "标签数": {"tag"},
     "文章页": {"title", "summary", "body", "tag", "address", "image"},
     "上一篇": {"title", "address"},
@@ -133,6 +143,11 @@ _SHOWN = {
 
 def _month_of(at: datetime) -> str:
     return at.astimezone(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m")
+
+
+def _thumbnail(name: str) -> str:
+    """The address of the small picture of the image at `name`."""
+    return f"{name[:32]}-thumb.jpg"
 
 
 class _Ask(NamedTuple):
@@ -172,7 +187,11 @@ def _asks(
         *(_Ask("订阅源", f"{method} /api/v1/feed.xml") for method in ("GET", "HEAD")),
         _Ask("作者列表", "GET /api/v1/authors"),
         _Ask("作者主页与篇数", "GET /api/v1/authors/{handle}", handle),
-        *(_Ask("图片地址", "GET /api/v1/media/{name}", name) for name in image_names),
+        *(
+            _Ask("图片地址", "GET /api/v1/media/{name}", asked)
+            for name in image_names
+            for asked in (name, _thumbnail(name))
+        ),
         *(
             _Ask(outlet, operation, slug)
             for slug in slugs
@@ -198,6 +217,8 @@ def _asks(
         _Ask("收藏列表", "GET /api/v1/me/favorites"),
         _Ask("读者的数据导出", "GET /api/v1/me/export"),
         _Ask("下线文章上的记录", "GET /api/v1/me/offline-reactions"),
+        _Ask("喜欢", "GET /api/v1/me/follows/posts"),
+        _Ask("关注的人", "GET /api/v1/me/follows"),
         # after the reads above are counted: it lists only what has been read
         _Ask("排行榜", posts, query={"sort": "views"}),
     ]
@@ -299,7 +320,12 @@ def _found(answers: _Answers, version: _Version) -> dict[str, set[str]]:
 
 def _statuses(answers: _Answers, version: _Version) -> set[int]:
     """What the addresses of the post and of its image answer, and the writes that name it."""
-    own = (f"/posts/{version.slug}", f"/media/{version.image}", f'"slug": "{version.slug}"')
+    own = (
+        f"/posts/{version.slug}",
+        f"/media/{version.image}",
+        f"/media/{_thumbnail(version.image)}",
+        f'"slug": "{version.slug}"',
+    )
     return {status for key, (status, _) in answers.items() if any(path in key for path in own)}
 
 
@@ -431,6 +457,8 @@ class _Scene:
             "搜索",
             "收藏列表",
             "下线文章上的记录",
+            "喜欢",
+            "关注的人",
         }
         return answers
 
@@ -461,6 +489,8 @@ def app(postgres_url: str) -> Iterator[FastAPI]:
             s3_endpoint_url=ENDPOINT,
             reactions_enabled=True,
             view_count_enabled=True,
+            author_profiles_enabled=True,
+            author_follows_enabled=True,
             open_writing=True,
         )
         ticks = itertools.count()
@@ -474,6 +504,12 @@ async def scene(app: FastAPI, postgres_url: str, db_session: AsyncSession) -> As
         await add_writer(db_session, account)
     await make_profile(db_session, "curry", "站长", user_id=None)
     await make_profile(db_session, _HANDLE, "甲", user_id=WRITER)
+    # stored directly: nobody can follow a writer before their first public post
+    writer_profile = select(AuthorProfile.id).where(AuthorProfile.handle == _HANDLE)
+    db_session.add(
+        AuthorFollow(user_id=READER, author_id=(await db_session.scalars(writer_profile)).one())
+    )
+    await db_session.commit()
     for slug, year in ((_OLDER, 2020), (_NEWER, 2099)):
         at = datetime(year, 6, 1, tzinfo=UTC)
         await make_post(db_session, slug, published_at=at, body=_SUBJECT)

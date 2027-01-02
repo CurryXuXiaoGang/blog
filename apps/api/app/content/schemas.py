@@ -65,6 +65,8 @@ class PostPage(CamelModel):
     total: int
     # what `sort` accepts right now, so the web offers nothing that would be a 404
     sorts: list[SortKey]
+    # whether authors can be followed, so that the web offers no tab that would be a 404
+    following: bool
 
 
 class TagCount(CamelModel):

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from collections.abc import Sequence
 from datetime import datetime
 
@@ -35,10 +36,12 @@ async def make_post(
     tags: Sequence[str] = (),
     language: str | None = None,
     user_id: str | None = None,
+    post_id: uuid.UUID | None = None,
 ) -> Post:
     """Insert and commit one post with its current slug and any former slugs."""
     names, keys = clean_tags(tags)
     post = Post(
+        id=post_id or uuid.uuid4(),
         tags=names,
         tag_keys=keys,
         title=title or slug,

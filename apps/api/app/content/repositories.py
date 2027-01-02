@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.content.authors.models import AuthorProfile
+from app.content.follows.models import AuthorFollow
 from app.content.interactions.models import PostLike, PostViewCount
 from app.content.models import Language, Post, PostSlug, PostStatus, PostWorkingCopy
 from app.content.review.models import PostReview
@@ -67,6 +68,7 @@ def _browsed(
     language: Language | None,
     author: str | None,
     sort: SortKey,
+    followed_by: str | None,
 ) -> Select[Post, str]:
     statement = _published()
     if sort == "views":
@@ -88,6 +90,14 @@ def _browsed(
                 Post.user_id.is_not_distinct_from(wanted.user_id),
             )
         )
+    if followed_by is not None:
+        followed = aliased(AuthorProfile)
+        theirs = (
+            select(AuthorFollow.author_id)
+            .join(followed, followed.id == AuthorFollow.author_id)
+            .where(AuthorFollow.user_id == followed_by, same_owner(Post.user_id, followed.user_id))
+        )
+        statement = statement.where(theirs.exists())
     return statement
 
 
@@ -99,8 +109,9 @@ async def count_published(
     language: Language | None = None,
     author: str | None = None,
     sort: SortKey = "latest",
+    followed_by: str | None = None,
 ) -> int:
-    browsed = _browsed(tag_key, month, language, author, sort)
+    browsed = _browsed(tag_key, month, language, author, sort, followed_by)
     statement = select(func.count()).select_from(browsed.subquery())
     return (await session.execute(statement)).scalar_one()
 
@@ -146,9 +157,10 @@ async def list_published(
     with_views: bool,
     with_likes: bool,
     sort: SortKey = "latest",
+    followed_by: str | None = None,
 ) -> Sequence[Row[Post, str, AuthorProfile | None, int | None, int | None]]:
     """A page of the list; a number not asked for is NULL, and nothing is read for it."""
-    browsed = _browsed(tag_key, month, language, author, sort)
+    browsed = _browsed(tag_key, month, language, author, sort, followed_by)
     first: tuple[ColumnElement[int], ...] = ()
     if sort == "likes":
         liked = select(PostLike.post_id, func.count().label("n")).group_by(PostLike.post_id)

@@ -8,3 +8,8 @@ export function hotRequested(raw: string | string[] | undefined): boolean | null
 export function sortsOf(data: { sorts?: readonly string[] } | undefined): readonly string[] {
   return data?.sorts ?? []
 }
+
+/** Whether following authors is switched on. An older API says nothing: off. */
+export function followingOf(data: { following?: boolean } | undefined): boolean {
+  return data?.following ?? false
+}

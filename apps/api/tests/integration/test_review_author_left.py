@@ -138,8 +138,10 @@ async def test_作者退出写作时删除审核记录__修改在等待审核时
     answers = await scene.look(old, new)
     _assert_hidden(answers, new)
     if keep:
-        # the writer's own page is gone; everywhere else readers see what they saw before
-        shown = {outlet: parts for outlet, parts in _SHOWN.items() if outlet != "按作者"}
+        # the writer's own page is gone, and with it the reader's follow; everywhere else readers
+        # see what they saw before
+        gone = ("按作者", "喜欢")
+        shown = {outlet: parts for outlet, parts in _SHOWN.items() if outlet not in gone}
         assert _found(answers, old) == shown
         assert _statuses(answers, old) == {200, 204}
         assert _json_of(answers, old)["author"] == _FORMER

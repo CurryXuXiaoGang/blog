@@ -501,8 +501,8 @@ test('空状态与读取失败 / 没有文章', async ({ page }) => {
   expect(response?.status()).toBe(200)
   await expect(listCard(page).getByText('还没有文章')).toBeVisible()
   await expect(items(page)).toHaveCount(0)
-  // The two sort tabs and nothing else.
-  await expect(listCard(page).getByRole('link')).toHaveText(['最新', '最热'])
+  // The three tabs and nothing else.
+  await expect(listCard(page).getByRole('link')).toHaveText(['最新', '最热', '喜欢'])
 })
 
 test('空状态与读取失败 / 文章数据读不到', async ({ page }) => {
@@ -571,10 +571,11 @@ for (const scheme of SCHEMES) {
     await expect(link).toHaveCSS('text-decoration-line', 'none')
     // The stops in order: 1 跳到正文, 2 curryxu, 3 博客, 4 我的秘书, 5 每日 AI 新闻, 6 下载,
     // 7 登录, 8 English, 9 the search box, 10 搜索, 11 to 23 the category navigation,
-    // 24 最新, 25 最热, 26 the post title. 「登录」 takes the focus only once the answer is in.
+    // 24 最新, 25 最热, 26 喜欢, 27 the post title. 「登录」 takes the focus only once the answer is
+    // in.
     const nav = page.getByRole('navigation', { name: '主导航' })
     await expect(nav.getByRole('link', { name: '登录' })).toBeVisible()
-    for (let i = 0; i < 26; i++) await page.keyboard.press('Tab')
+    for (let i = 0; i < 27; i++) await page.keyboard.press('Tab')
     await expect(link).toBeFocused()
     await expect(link).toHaveCSS('text-decoration-line', 'underline')
     await expect(link).toHaveCSS('color', PALETTE[scheme].fg)
@@ -607,7 +608,7 @@ const sortTabs = (page: Page) => sortNav(page).getByRole('link')
 test('最新与最热页签 / 最热与翻页', async ({ page }) => {
   seedLiked()
   await page.goto('/')
-  await expect(sortTabs(page)).toHaveText(['最新', '最热'])
+  await expect(sortTabs(page)).toHaveText(['最新', '最热', '喜欢'])
   await expect(titleLinks(page).first()).toHaveText('文章 11')
 
   await sortTabs(page).nth(1).click()
@@ -673,7 +674,7 @@ test.describe('最新与最热页签 / 英文界面与标签标题', () => {
     await page.goto('/?sort=hot')
 
     const tabs = page.getByRole('navigation', { name: 'Sort' }).getByRole('link')
-    await expect(tabs).toHaveText(['Latest', 'Most liked'])
+    await expect(tabs).toHaveText(['Latest', 'Most liked', 'Following'])
     await expect(page).toHaveTitle('Most liked · curryxu')
     await expect(page.getByRole('heading', { level: 2 })).toHaveText('Most liked posts')
   })

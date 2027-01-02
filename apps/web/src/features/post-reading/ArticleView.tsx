@@ -26,6 +26,8 @@ type Props = {
   toc: TocItem[]
   /** Absent in the preview, and wherever the API names nobody. */
   author?: CardAuthor | null
+  /** The follow button, in both copies of the author card. */
+  follow?: ReactNode
   /** Stands between the dates and the reading time. */
   stats?: ReactNode
   /** The action buttons, first in the article (design D13). Absent in the preview. */
@@ -37,7 +39,7 @@ type Props = {
 /** How an article looks, on its own page and in the preview; whatever is null is not shown. */
 export default function ArticleView(props: Props) {
   const { title, publishedAt, updatedAt, readingMinutes, content, toc, children } = props
-  const { tags, Tag, linkTags, language = 'zh', author, stats, rail } = props
+  const { tags, Tag, linkTags, language = 'zh', author, follow, stats, rail } = props
   const published = publishedAt && formatDate(publishedAt)
   const updated = updatedAt && formatDate(updatedAt)
   const minutes = readingMinutes !== null && <T k="readingMinutes" v={{ n: readingMinutes }} />
@@ -121,7 +123,7 @@ export default function ArticleView(props: Props) {
             second copy for narrower screens; the stylesheet hides the other, so no script. */}
         {(author || hasToc) && (
           <div className={styles.side}>
-            {author && <AuthorCard author={author} id="about-author-side" />}
+            {author && <AuthorCard author={author} id="about-author-side" follow={follow} />}
             {hasToc && (
               <LabelledNav
                 k="contents"
@@ -133,7 +135,9 @@ export default function ArticleView(props: Props) {
             )}
           </div>
         )}
-        {author && <AuthorCard author={author} id="about-author" className={styles.about} />}
+        {author && (
+          <AuthorCard author={author} id="about-author" follow={follow} className={styles.about} />
+        )}
         {children}
       </div>
     </article>

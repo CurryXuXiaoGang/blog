@@ -275,6 +275,25 @@ export function seedAuthor(author: {
   )
 }
 
+/**
+ * Lets an account follow these authors, the last the most recent. Not through the api, which
+ * allows an account only 30 of these a minute.
+ */
+export function seedFollows(userId: string, handles: string[]): void {
+  psql(
+    `INSERT INTO author_follows (user_id, author_id, created_at)
+     SELECT :'user', id, now() - interval '1 day' + n * interval '1 minute'
+     FROM jsonb_array_elements_text(:'handles'::jsonb) WITH ORDINALITY AS asked (handle, n)
+     JOIN author_profiles USING (handle);`,
+    { user: userId, handles: JSON.stringify(handles) },
+  )
+}
+
+/** Forgets who follows whom; the site owner's profile, unlike the others, is never deleted. */
+export function clearFollows(): void {
+  psql('TRUNCATE author_follows;')
+}
+
 /** Leaves only the site owner's profile; `clearPosts` does not. */
 export function clearAuthors(): void {
   psql('DELETE FROM author_profiles WHERE user_id IS NOT NULL;')

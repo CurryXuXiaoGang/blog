@@ -139,6 +139,17 @@ async def find_in_use(
     return (await session.execute(statement)).scalars().all()
 
 
+async def find_owned_in_use(
+    session: AsyncSession, wanted: set[tuple[uuid.UUID, str | None]]
+) -> Sequence[Media]:
+    """Those of the (id, writer) pairs that are that writer's image and not deleted."""
+    pairs = or_(
+        *(and_(Media.id == media_id, owned_by(Media.user_id, owner)) for media_id, owner in wanted)
+    )
+    statement = select(Media).where(pairs, Media.deleted_at.is_(None))
+    return (await session.execute(statement)).scalars().all()
+
+
 async def count_created_since(
     session: AsyncSession, since: datetime, *, owner_id: str | None
 ) -> int:

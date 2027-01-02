@@ -394,8 +394,8 @@ def test_账号注销后处理作者内容__恰有读者与作者两个清理(po
 
     author = service.account_cleanup(AUTHOR)
     assert len(cleanups) == 2
-    assert cleanups[0] is erase_deleted_account
-    assert cleanups[1].__code__ is author.__code__
+    assert cleanups[0].__code__ is author.__code__
+    assert cleanups[1] is erase_deleted_account
 
 
 @pytest.mark.parametrize("state", ["等待", "被退回"])

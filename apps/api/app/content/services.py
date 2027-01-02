@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.content import repositories
 from app.content.authors.models import AuthorProfile
 from app.content.authors.service import HANDLE
+from app.content.media import service as media
 from app.content.models import Language, Post
 from app.content.schemas import (
     Byline,
@@ -83,13 +84,19 @@ def _byline(post: Post, profile: AuthorProfile | None, *, with_authors: bool) ->
     return Byline(name=profile.name, handle=profile.handle, departed=False)
 
 
-def _summary(post: Post, slug: str, author: Byline | None, public_site_url: str) -> PostSummary:
+def _summary(
+    post: Post,
+    slug: str,
+    author: Byline | None,
+    public_site_url: str,
+    cover_image_url: str | None = None,
+) -> PostSummary:
     assert post.published_at  # the published_at_set constraint covers published posts
     return PostSummary(
         slug=slug,
         title=post.title,
         summary=post.summary,
-        cover_image_url=None,
+        cover_image_url=cover_image_url,
         url=public_url(public_site_url, slug),
         published_at=post.published_at.astimezone(UTC),
         updated_at=post.updated_at.astimezone(UTC),
@@ -123,6 +130,8 @@ async def list_posts(
     sort: SortKey = "latest",
     likes_enabled: bool = False,
     views_enabled: bool = False,
+    follows_enabled: bool = False,
+    followed_by: str | None = None,
 ) -> PostPage:
     sorts: list[SortKey] = ["latest"]
     if likes_enabled:
@@ -134,9 +143,22 @@ async def list_posts(
     key = None if tag is None else _wanted_key(tag)
     # nobody is found with the feature off, nor by what cannot be a handle (NUL included)
     if author is not None and not (with_authors and HANDLE.fullmatch(author)):
-        return PostPage(items=[], page=page, page_size=page_size, total=0, sorts=sorts)
+        return PostPage(
+            items=[],
+            page=page,
+            page_size=page_size,
+            total=0,
+            sorts=sorts,
+            following=follows_enabled,
+        )
     total = await repositories.count_published(
-        session, tag_key=key, month=month, language=language, author=author, sort=sort
+        session,
+        tag_key=key,
+        month=month,
+        language=language,
+        author=author,
+        sort=sort,
+        followed_by=followed_by,
     )
     offset = (page - 1) * page_size
     # past the end there is nothing to fetch, and a huge page would overflow the database offset
@@ -152,9 +174,15 @@ async def list_posts(
             with_views=with_views,
             with_likes=with_likes,
             sort=sort,
+            followed_by=followed_by,
         )
         if offset < total
         else []
+    )
+    covers = await media.cover_urls(
+        session,
+        [(row.Post.user_id, row.Post.body_markdown) for row in rows],
+        public_site_url=public_site_url,
     )
     return PostPage(
         items=[
@@ -164,17 +192,19 @@ async def list_posts(
                     row.slug,
                     _byline(row.Post, row.AuthorProfile, with_authors=with_authors),
                     public_site_url,
+                    cover,
                 ).model_dump(),
                 tags=row.Post.tags,
                 views=row.views,
                 likes=row.likes,
             )
-            for row in rows
+            for row, cover in zip(rows, covers, strict=True)
         ],
         page=page,
         page_size=page_size,
         total=total,
         sorts=sorts,
+        following=follows_enabled,
     )
 
 

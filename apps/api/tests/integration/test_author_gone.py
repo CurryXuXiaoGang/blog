@@ -28,6 +28,7 @@ from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.authors.models import AuthorProfile
+from app.content.follows.models import AuthorFollow
 from app.content.interactions.models import (
     PostFavorite,
     PostLike,
@@ -89,7 +90,7 @@ _GUIDELINES = "甲同意的守则版本"
 
 WAYS = ["删除", "保留", "注销"]
 # what of a reader's stays when a writer only leaves (design: 各处删除由谁负责)
-_READER_DATA = {"readers": 1, "post_likes": 1, "post_favorites": 1}
+_READER_DATA = {"readers": 1, "post_likes": 1, "post_favorites": 1, "author_follows": 2}
 
 
 @pytest.fixture(autouse=True)
@@ -195,6 +196,15 @@ async def _seed(session: AsyncSession) -> None:
     session.add_all(_reactions(WRITER, post.id))
     # a time of its own: no two stops share one
     session.add(WritingStop(user_id=WRITER, stopped_at=AT - timedelta(days=1)))
+    # each of the three follows the other two, so each also has followers
+    pages = {p.user_id: p.id for p in await session.scalars(select(AuthorProfile))}
+    accounts = {AUTHOR: None, WRITER_B: WRITER_B, WRITER: WRITER}  # account: whose page is theirs
+    session.add_all(
+        AuthorFollow(user_id=account, author_id=pages[author])
+        for account, own in accounts.items()
+        for author in accounts.values()
+        if author != own
+    )
     await session.commit()
     await add_reviews(session, WRITER, body=_UNSEEN, reason=_POST_REASON)
 
@@ -235,6 +245,7 @@ _SITE_OWNER_HAS: dict[str, str | None] = {
     "readers": AUTHOR,
     "post_likes": AUTHOR,
     "post_favorites": AUTHOR,
+    "author_follows": AUTHOR,
 }
 _SITE_OWNER_LACKS = {
     "authors",  # the site owner is never listed as a writer
@@ -256,10 +267,16 @@ def _key(table: str, row: dict[str, Any]) -> tuple[Any, ...]:
     return tuple(row[column.name] for column in Base.metadata.tables[table].primary_key.columns)
 
 
+def _pages_of_leaver(rows: Rows) -> set[uuid.UUID]:
+    return {row["id"] for row in rows["author_profiles"] if row["user_id"] == WRITER}
+
+
 def _leavers_keys(rows: Rows) -> dict[str, set[tuple[Any, ...]]]:
-    """The rows that are the leaver's: theirs by owner, or, with no owner, of a post of theirs."""
+    """The rows that are the leaver's: theirs by owner, or, with no owner, of a post of theirs.
+    And the follows of their page: another account's rows, which go with the page."""
     posts = {row["id"] for row in rows["posts"] if row["user_id"] == WRITER}
-    return {
+    pages = _pages_of_leaver(rows)
+    keys = {
         table: {
             _key(table, row)
             for row in found
@@ -267,6 +284,10 @@ def _leavers_keys(rows: Rows) -> dict[str, set[tuple[Any, ...]]]:
         }
         for table, found in rows.items()
     }
+    keys["author_follows"] |= {
+        _key("author_follows", row) for row in rows["author_follows"] if row["author_id"] in pages
+    }
+    return keys
 
 
 def _without(rows: Rows, keys: dict[str, set[tuple[Any, ...]]]) -> Rows:
@@ -302,6 +323,11 @@ async def test_离开后审核记录一条不剩__逐表扫描(
         assert not owners & {None, AUTHOR}, f"the site owner is in {table}"
     for table in _OTHER_WRITER_HAS:
         assert WRITER_B in _owners_in(others, table), f"nothing of the other writer's in {table}"
+    pages = _pages_of_leaver(before)
+    followers = {r["user_id"] for r in before["author_follows"] if r["author_id"] in pages}
+    assert followers == {AUTHOR, WRITER_B}
+    own = [r for r in before["author_follows"] if r["user_id"] == WRITER]
+    assert len(own) == 2
 
     gone = await _go(way, writer, login)
 
@@ -312,7 +338,13 @@ async def test_离开后审核记录一条不剩__逐表扫描(
     kept = {**_READER_DATA, "writing_stops": 1}
     assert left.pop(WRITER) == ({"deleted_accounts": 1} if way == "注销" else kept)
     assert left == dict.fromkeys(left, {})
-    after = _without(await stored_rows(db_session), leavers)
+    now = await stored_rows(db_session)
+    # `leavers` takes them out of the comparison below, so that they are gone is said here
+    assert [r for r in now["author_follows"] if r["author_id"] in pages] == []
+    # whom they follow is their reading: kept as it was by leaving, gone with the account
+    mine = [r for r in now["author_follows"] if r["user_id"] == WRITER]
+    assert sorted(mine, key=str) == ([] if way == "注销" else sorted(own, key=str))
+    after = _without(now, leavers)
     # what leaving itself adds: the address readers saw, and the marker of a deleted account
     after["retired_handles"] = [r for r in after["retired_handles"] if r["handle"] != "linyi"]
     after["deleted_accounts"] = [r for r in after["deleted_accounts"] if r["user_id"] != WRITER]
@@ -354,6 +386,7 @@ async def test_离开后审核记录一条不剩__中途失败后重发(
         "DELETE FROM post_favorites",
         "DELETE FROM readers",
         "DELETE FROM writing_stops",
+        "DELETE FROM author_follows",
         "INSERT INTO deleted_accounts",
         "DELETE FROM post_reviews",
         "DELETE FROM post_view_counts",

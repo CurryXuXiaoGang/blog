@@ -181,8 +181,9 @@ test('作者卡片 / 电脑与手机：每种宽度都只有一份看得到、�
       (cards) => cards.filter((el) => el.getClientRects().length === 0).length,
     )
     expect(hidden, `${width}`).toBe(1)
-    expect(await tabStopsOnCardName(page), `${width}`).toBe(1)
-    await expect(card(page).getByRole('button'), `${width}`).toHaveCount(0)
+    // The pen name and, for an author who can be followed, the follow button.
+    expect(await tabStopsOnCardName(page), `${width}`).toBe(2)
+    await expect(card(page).getByRole('button'), `${width}`).toHaveText(['关注'])
     expect(await noPageScroll(page), `${width}`).toBe(true)
   }
 })
@@ -893,7 +894,7 @@ for (const locale of ['zh-CN', 'en-US']) {
         stops.filter(([part]) => part === wanted).map(([, words]) => words)
       expect(wordsOf('title')).toEqual(['carol', '示例标签'])
       expect(wordsOf('body')).toEqual(['正文里的链接'])
-      expect(wordsOf('card')).toEqual(['carol'])
+      expect(wordsOf('card')).toEqual(['carol', locale === 'zh-CN' ? '关注' : 'Follow'])
       expect(wordsOf('toc')[0]).toMatch(/^(目录|Contents)/)
       expect(wordsOf('toc').slice(1)).toEqual(SECTIONS)
     })

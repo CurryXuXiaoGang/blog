@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import html
 import logging
 import re
 import uuid
+from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -23,6 +26,13 @@ from app.content.media.schemas import (
     AdminMediaPage,
     AdminMediaPost,
     MediaUsage,
+)
+from app.content.media.shown_images import cover_candidates as cover_candidates
+from app.content.media.thumbnails import (
+    MAX_THUMBNAIL_BYTES,
+    ThumbnailFailed,
+    Thumbnails,
+    gets_thumbnail,
 )
 from app.content.models import Language
 from app.core.errors import (
@@ -59,12 +69,19 @@ _LOCAL_IMAGE = re.compile(
 _MENTIONED_IMAGE = re.compile(r"/media/([0-9a-f]{32})")
 # the name in a public address, as far as the id in it; the rest is compared with the stored image
 _PUBLIC_NAME = re.compile(r"([0-9a-f]{32})-")
+_THUMBNAIL_NAME = re.compile(r"([0-9a-f]{32})-thumb\.jpg")
 
 # an image written in Markdown or as a tag, to read its alternative text
 _MARKDOWN_IMAGE = r"!\[((?:\\.|[^\[\]\\]|\[(?:\\.|[^\[\]\\])*\])*)\]\(\s*<?"
 _IMG_TAG = re.compile(r"""<img\b(?:"[^"]*"|'[^']*'|[^<>"'])*>""", re.IGNORECASE)
 _ALT_ATTRIBUTE = re.compile(r"""\salt\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.IGNORECASE)
 _MARKDOWN_ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
+
+# its own, so that bucket reads, which fill the default threads, never hold up a list
+_COVER_SCAN = ThreadPoolExecutor(max_workers=1, thread_name_prefix="cover-scan")
+# what was found in the latest texts, by their digest; only that one thread touches it
+_scanned: OrderedDict[bytes, list[tuple[str, uuid.UUID]]] = OrderedDict()
+_MAX_SCANNED = 1000
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +140,51 @@ def _alts(body: str, reference: str) -> list[str]:
         if alt and source.search(tag[0]):
             found.append((tag.start(), html.unescape(alt[1] or alt[2] or "")))
     return [text.strip() for _, text in sorted(found)]
+
+
+def _candidates(body: str) -> list[tuple[str, uuid.UUID]]:
+    """`cover_candidates`, once for each text: readers ask for the same lists over and over."""
+    key = hashlib.sha256(body.encode()).digest()
+    found = _scanned.get(key)
+    if found is None:
+        found = _scanned[key] = cover_candidates(body)
+        if len(_scanned) > _MAX_SCANNED:
+            _scanned.popitem(last=False)
+    else:
+        _scanned.move_to_end(key)
+    return found
+
+
+async def cover_urls(
+    session: AsyncSession, posts: Sequence[tuple[str | None, str]], *, public_site_url: str
+) -> list[str | None]:
+    """The small picture of each post given as (writer's account, text), with one query for all
+    (design D6)."""
+    # in a thread: the texts are long, and this runs for every list
+    candidates = await asyncio.get_running_loop().run_in_executor(
+        _COVER_SCAN, lambda: [_candidates(body) for _, body in posts]
+    )
+    wanted = {
+        (media_id, owner)
+        for (owner, _), images in zip(posts, candidates, strict=True)
+        for _, media_id in images
+    }
+    found = await repositories.find_owned_in_use(session, wanted) if wanted else []
+    by_id = {media.id: media for media in found}
+
+    def first(owner: str | None, images: list[tuple[str, uuid.UUID]]) -> str | None:
+        for address, media_id in images:
+            media = by_id.get(media_id)
+            if (
+                media
+                and media.user_id == owner
+                and media_url(media) == address
+                and gets_thumbnail(media.ext, media.width, media.height)
+            ):
+                return f"{public_site_url}/media/{media.id.hex}-thumb.jpg"
+        return None
+
+    return [first(owner, images) for (owner, _), images in zip(posts, candidates, strict=True)]
 
 
 def image_not_found(headers: dict[str, str] | None = None) -> NotFoundError:
@@ -296,6 +358,42 @@ class MediaService:
             reading.release()
             raise _traffic_used_up(now)
         return reading
+
+    async def find_public_thumbnail(self, name: str) -> Media:
+        """The image whose small picture is at /media/`name`, if readers may see the image and it
+        is one that gets a small picture; reads no bytes."""
+        matched = _THUMBNAIL_NAME.fullmatch(name)
+        media = matched and await repositories.find_public(self._session, uuid.UUID(matched[1]))
+        if not media or not gets_thumbnail(media.ext, media.width, media.height):
+            raise _public_not_found()
+        return media
+
+    async def read_thumbnail(
+        self, media: Media, traffic: DailyByteCounter, thumbnails: Thumbnails
+    ) -> bytes:
+        """The small picture of an image found by `find_public_thumbnail`, within the day's
+        traffic, which it counts towards with its own size."""
+        now = self._clock()
+        data = thumbnails.cached(media.id)
+        # before it is made: the most it can take, so that nothing is made only to be refused
+        if not traffic.fits(MAX_THUMBNAIL_BYTES if data is None else len(data), now):
+            raise _traffic_used_up(now)
+        if data is None:
+            # the connection goes back before the queue; `_read` takes memory only at its turn
+            await self._session.close()
+            try:
+                data = await thumbnails.make(
+                    media.id, partial(self._read, media, object_key(media))
+                )
+            except ThumbnailFailed:
+                raise _public_not_found() from None
+            if data is None:
+                raise _public_not_found()
+        # after the queue it may be another day, whose count an earlier time would reset
+        now = self._clock()
+        if not traffic.allow(len(data), now):
+            raise _traffic_used_up(now)
+        return data
 
     async def read_for_author(self, media_id: uuid.UUID, *, deleted: bool = False) -> Reading:
         """Any image that is not deleted, published or not; with `deleted`, also one that can

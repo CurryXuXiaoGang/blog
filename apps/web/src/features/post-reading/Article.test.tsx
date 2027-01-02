@@ -754,3 +754,47 @@ describe('匿名文章的署名', () => {
     },
   )
 })
+
+describe('关注和取消关注 / 作者卡片上的位置', () => {
+  const author = { name: '林一', handle: 'linyi', departed: false }
+  const follow = vi.fn((handle: string) => <button type="button">关注 {handle}</button>)
+
+  beforeEach(() => {
+    vi.mocked(getAuthor).mockReset()
+    follow.mockClear()
+  })
+
+  const renderWith = async (profile: object, by: PostDetail['author'] = author) => {
+    vi.mocked(getAuthor).mockResolvedValue({ data: { bio: '', postCount: 1, ...profile } } as never)
+    return render(await Article({ Tag: PostTag, post: post({ author: by }), follow }))
+  }
+  const cards = (container: HTMLElement) => [
+    ...container.querySelectorAll('section[aria-labelledby^="about-author"]'),
+  ]
+
+  it('关注和取消关注 / 能关注：两份卡片末尾都有按钮', async () => {
+    const { container } = await renderWith({ followable: true })
+
+    expect(follow).toHaveBeenCalledExactlyOnceWith('linyi')
+    expect(cards(container)).toHaveLength(2)
+    for (const card of cards(container)) {
+      expect(card.lastElementChild!.textContent).toBe('关注 linyi')
+    }
+  })
+
+  it.each([
+    ['接口说不能', { followable: false }, author],
+    ['旧接口没有这一项', {}, author],
+    ['作者已注销', { followable: true }, { name: '已注销的作者', handle: null, departed: true }],
+    ['文章没有署名', { followable: true }, null],
+  ])('关注默认关闭 / 不留空位：%s', async (_, profile, by) => {
+    const { container } = await renderWith(profile, by)
+
+    expect(follow).not.toHaveBeenCalled()
+    expect(container.textContent).not.toContain('关注 ')
+    for (const card of cards(container)) {
+      expect(card.textContent).not.toContain('关注 ')
+      for (const part of card.querySelectorAll('div')) expect(part).not.toBeEmptyDOMElement()
+    }
+  })
+})

@@ -5,6 +5,7 @@ import {
   cancelOfflineReaction,
   eraseMyData,
   exportMyData,
+  listFollows,
   listMyFavorites,
   listMyOfflineReactions,
   setReaction,
@@ -17,8 +18,10 @@ vi.mock('@/lib/api-client', () => ({
   cancelOfflineReaction: vi.fn(),
   eraseMyData: vi.fn(),
   exportMyData: vi.fn(),
+  listFollows: vi.fn(),
   listMyFavorites: vi.fn(),
   listMyOfflineReactions: vi.fn(),
+  setFollow: vi.fn(),
   setReaction: vi.fn(),
 }))
 
@@ -40,6 +43,19 @@ const offline = (...kinds: string[]) =>
     page: 1,
     pageSize: 50,
     total: kinds.length,
+  })
+
+const follows = (...names: string[]) =>
+  ok({
+    items: names.map((name) => ({
+      handle: name,
+      name,
+      published: true,
+      followedAt: '2026-12-30T18:00:00Z',
+    })),
+    page: 1,
+    pageSize: 50,
+    total: names.length,
   })
 
 // Only a request whose body cancels that one thing reaches these.
@@ -79,6 +95,8 @@ beforeEach(() => {
   vi.mocked(exportMyData).mockReset()
   vi.mocked(listMyFavorites).mockReset().mockResolvedValue(favorites('甲篇'))
   vi.mocked(listMyOfflineReactions).mockReset().mockResolvedValue(offline())
+  // Switched off, as by default.
+  vi.mocked(listFollows).mockReset().mockResolvedValue(refused(404))
   removeOfflineLike.mockReset()
   unfavoritePost.mockReset()
   vi.mocked(setReaction)
@@ -256,5 +274,126 @@ describe('下线文章的点赞收藏', () => {
     )
     expect(screen.queryByText('已取消点赞')).toBeNull()
     expect(listMyOfflineReactions).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('管理关注的人', () => {
+  const titles = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+  const dataSection = () => screen.getByRole('region', { name: '我的数据' }).textContent
+
+  it('关注默认关闭 / 没有这一段，「我的数据」与原来逐字相同', async () => {
+    await open()
+
+    expect(titles()).toEqual(['我的收藏', '我的数据'])
+    expect(dataSection()).toBe(
+      '我的数据你点赞或收藏后，博客会保存账号编号、昵称、点赞和收藏。昵称、点赞和收藏可以导出成一个 JSON 文件，也可以把这些数据全部删除。导出我的数据删除我的数据',
+    )
+    await click('删除我的数据')
+    expect(screen.getByRole('group')).toHaveAccessibleDescription(
+      '你的点赞、收藏和昵称会马上删除，不能恢复。数据库备份里的副本会在 7 天后清除。你在 curryxu.com 的账号不受影响。',
+    )
+    await click('确认删除')
+    expect(screen.getByText('已删除你的点赞、收藏和昵称')).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('关注')
+  })
+
+  it('开着时 / 排在数据操作之前，说明、确认与完成都提「关注」，删除后重读', async () => {
+    vi.mocked(listFollows).mockResolvedValue(follows('林一'))
+    await open()
+
+    expect(titles()).toEqual(['我的收藏', '我关注的人', '我的数据'])
+    expect(dataSection()).toContain('点赞、收藏、关注和昵称可以导出')
+    vi.mocked(listFollows).mockResolvedValue(follows())
+    await click('删除我的数据')
+    expect(screen.getByRole('group')).toHaveAccessibleDescription(
+      /^你的点赞、收藏、关注和昵称会马上删除，不能恢复。/,
+    )
+    await click('确认删除')
+
+    expect(screen.getByText('已删除你的点赞、收藏、关注和昵称')).toBeInTheDocument()
+    expect(screen.getByText('还没有关注的人')).toBeInTheDocument()
+    expect(screen.queryByText('林一')).toBeNull()
+    expect(listFollows).toHaveBeenCalledTimes(2)
+  })
+
+  it('关注默认关闭 / 名单读不出来，重试才知道没开：这一段消失，焦点到「我的数据」', async () => {
+    vi.mocked(listFollows).mockResolvedValueOnce(refused(500))
+    await open()
+
+    await click('重试')
+
+    expect(titles()).toEqual(['我的收藏', '我的数据'])
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: '我的数据' }))
+  })
+
+  const unread = {
+    '500': () => refused(500),
+    断网: () => ({ error: new TypeError('fetch failed') }) as never,
+  }
+  it.each([
+    ['500', 'zh', '暂时读不出来', '重试'],
+    ['500', 'en', 'This can’t be loaded right now', 'Try again'],
+    ['断网', 'zh', '暂时读不出来', '重试'],
+    ['断网', 'en', 'This can’t be loaded right now', 'Try again'],
+  ] as const)(
+    '关注默认关闭 / 名单读不出来（%s，%s）：整页不提关注，可以重试',
+    async (how, lang, failed, retry) => {
+      vi.mocked(listFollows).mockResolvedValue(unread[how]())
+      await open(undefined, lang)
+
+      expect(screen.getByText(failed)).toBeInTheDocument()
+      expect(document.body.textContent).not.toMatch(/关注|follow/i)
+      await click(retry)
+      expect(listFollows).toHaveBeenCalledTimes(2)
+      expect(document.activeElement).not.toBe(document.body)
+      expect(document.body.textContent).not.toMatch(/关注|follow/i)
+    },
+  )
+
+  it('开着时 / 读成功过以后再读失败：标题照旧，说明仍提「关注」', async () => {
+    vi.mocked(listFollows).mockResolvedValue(follows('林一'))
+    await open()
+    vi.mocked(listFollows).mockResolvedValue(refused(500))
+    await click('删除我的数据')
+    await click('确认删除')
+
+    expect(titles()).toEqual(['我的收藏', '我关注的人', '我的数据'])
+    expect(dataSection()).toContain('点赞、收藏、关注和昵称可以导出')
+  })
+
+  it.each([
+    [
+      'zh',
+      '你点赞、收藏或关注后，博客会保存账号编号、点赞、收藏、关注和昵称。点赞、收藏、关注和昵称可以导出成一个 JSON 文件，也可以把这些数据全部删除。',
+    ],
+    [
+      'en',
+      'Once you like or favorite a post or follow an author, the blog keeps your account ID, likes, favorites, follows and nickname. You can export your likes, favorites, follows and nickname as a JSON file, or delete all of it.',
+    ],
+  ] as const)('开着时 / 数据说明也说到只关注过人的读者（%s）', async (lang, about) => {
+    vi.mocked(listFollows).mockResolvedValue(follows('林一'))
+    await open(undefined, lang)
+
+    expect(screen.getByText(about)).toBeInTheDocument()
+  })
+
+  it('没确认登录之前不读取', async () => {
+    vi.mocked(listMyFavorites).mockReturnValue(new Promise(() => {}) as never)
+    await open()
+
+    expect(listFollows).not.toHaveBeenCalled()
+  })
+
+  it('从后退缓存恢复 / 上一位读者的名单不再出现，迟到的回应也不写进来', async () => {
+    let give!: (answer: never) => void
+    vi.mocked(listFollows).mockReturnValueOnce(new Promise((resolve) => (give = resolve)) as never)
+    await open()
+    vi.mocked(listFollows).mockResolvedValue(follows('周二'))
+    const event = Object.assign(new Event('pageshow'), { persisted: true })
+    await act(async () => void window.dispatchEvent(event))
+    await act(async () => give(follows('林一')))
+
+    expect(screen.getByRole('link', { name: '周二' })).toBeInTheDocument()
+    expect(screen.queryByText('林一')).toBeNull()
   })
 })

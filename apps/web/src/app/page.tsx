@@ -16,7 +16,7 @@ import { DocumentTitle } from '@/lib/i18n/DocumentTitle'
 import { translate } from '@/lib/i18n/messages'
 import { requestLang } from '@/lib/i18n/server'
 import { T } from '@/lib/i18n/T'
-import { hotRequested, sortsOf } from '@/lib/list-sort'
+import { followingOf, hotRequested, sortsOf } from '@/lib/list-sort'
 import { pageDescription } from '@/lib/page-descriptions'
 import { pageMetadata, siteUrl } from '@/lib/page-metadata'
 import { logReadFailure } from '@/lib/read-failure'
@@ -83,8 +83,13 @@ export default async function HomePage({ searchParams }: Props) {
   const [opened, writingOpen] = await Promise.all([openHome(searchParams), writingIsOpen()])
   if (!opened) notFound()
   const { page, hot, base, data, pages } = opened
-  // "Latest" alone is no choice, so there are tabs only with likes on.
-  const tabs = sortsOf(data).includes('likes') ? <SortTabs base="/" hot={hot} /> : undefined
+  // "Latest" alone is no choice, so there are tabs only with something beside it.
+  const liked = sortsOf(data).includes('likes')
+  const following = followingOf(data)
+  const tabs =
+    liked || following ? (
+      <SortTabs base="/" current={hot ? 'hot' : 'latest'} hot={liked} following={following} />
+    ) : undefined
 
   return (
     <>

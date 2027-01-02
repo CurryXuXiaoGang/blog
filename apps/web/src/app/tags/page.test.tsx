@@ -798,3 +798,45 @@ describe('列表每项的内容', () => {
     expect(item.querySelector('time')).toBeNull()
   })
 })
+
+describe('分类页的喜欢页签', () => {
+  const given = (sorts: string[], following?: boolean) => {
+    givenTags({ name: 'AI', count: 1 })
+    listPostsMock.mockResolvedValue({
+      data: { items: [post('a', '甲')], page: 1, pageSize: 10, total: 1, sorts, following },
+    } as never)
+  }
+  const links = () =>
+    within(screen.getByRole('navigation', { name: '排序' }))
+      .getAllByRole('link')
+      .map((a) => [a.textContent, a.getAttribute('href'), a.getAttribute('aria-current')])
+
+  it('喜欢页签 / 三个都有：分类页末尾是「喜欢」，指向 /following', async () => {
+    given(['latest', 'likes'], true)
+    await renderTags({ name: 'AI' })
+
+    expect(links()).toEqual([
+      ['最新', '/tags?name=AI', 'page'],
+      ['最热', '/tags?name=AI&sort=hot', null],
+      ['喜欢', '/following', null],
+    ])
+  })
+
+  it('喜欢页签 / 只开关注：分类页页签只有「最新」「喜欢」', async () => {
+    given(['latest'], true)
+    await renderTags({ name: 'AI' })
+
+    expect(links().map(([text]) => text)).toEqual(['最新', '喜欢'])
+  })
+
+  it.each([false, undefined])(
+    '喜欢页签 / 接口给出开没开：following 为 %s 时分类页没有「喜欢」',
+    async (following) => {
+      given(['latest', 'likes'], following)
+      const { container } = await renderTags({ name: 'AI' })
+
+      expect(links().map(([text]) => text)).toEqual(['最新', '最热'])
+      expect(container.querySelector('a[href="/following"]')).toBeNull()
+    },
+  )
+})

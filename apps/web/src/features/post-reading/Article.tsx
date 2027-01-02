@@ -12,6 +12,8 @@ import TocFollow from './TocFollow'
 type Props = {
   post: PostDetail
   Tag: typeof PostTag
+  /** Draws the follow button; asked only for an author who can be followed. */
+  follow?: (handle: string) => ReactNode
   /** Stands between the dates and the reading time. */
   stats?: ReactNode
   /** The action buttons; they come before the title. */
@@ -46,10 +48,12 @@ async function readAuthor({ slug, author }: PostDetail): Promise<CardAuthor | nu
     postCount: data?.postCount ?? null,
     // An API from before the total sends none, during a release or after a rollback.
     views: data?.views ?? null,
+    // Absent from an older API, which means it cannot.
+    followable: data?.followable,
   }
 }
 
-export default async function Article({ post, Tag, stats, rail, related }: Props) {
+export default async function Article({ post, Tag, follow, stats, rail, related }: Props) {
   const { language, title, publishedAt, updatedAt, readingMinutes, previous, next } = post
   const [{ content, toc }, author] = await Promise.all([
     renderArticle(post.bodyMarkdown, language ?? 'zh', post.guest ?? false),
@@ -63,6 +67,7 @@ export default async function Article({ post, Tag, stats, rail, related }: Props
       Tag={Tag}
       linkTags
       {...{ content, toc, author, stats, rail }}
+      follow={author?.followable && author.handle ? follow?.(author.handle) : undefined}
     >
       {toc.length >= 3 && <TocFollow />}
       {related}

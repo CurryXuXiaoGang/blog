@@ -310,7 +310,8 @@ async def test_作者公开资料__公开接口不带账号信息(
     one = await reader.get("/api/v1/authors/linyi")
 
     assert (listed.status_code, listed.json()) == (200, {"items": [expected]})
-    assert (one.status_code, one.json()) == (200, {**expected, "views": None})
+    # follows are off here, so nobody can be followed, and no views are counted
+    assert (one.status_code, one.json()) == (200, expected | {"followable": False, "views": None})
     assert WRITER not in listed.text + one.text
     assert AUTHOR not in listed.text + one.text
 
@@ -387,6 +388,7 @@ async def test_作者的阅读总数__开关关着(postgres_url: str, db_session
         "bio": "",
         "postCount": 2,
         "views": None,
+        "followable": False,
     }
 
 
@@ -413,7 +415,14 @@ async def test_作者的阅读总数__读失败(
 
     assert (response.status_code, response.json()) == (
         200,
-        {"handle": "jia", "name": "甲", "bio": "写工具", "postCount": 2, "views": None},
+        {
+            "handle": "jia",
+            "name": "甲",
+            "bio": "写工具",
+            "postCount": 2,
+            "views": None,
+            "followable": False,
+        },
     )
     (warning,) = [record for record in caplog.records if record.levelname == "WARNING"]
     assert "DataError" in warning.getMessage()

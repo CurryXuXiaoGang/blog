@@ -86,14 +86,20 @@ async def _views(session: AsyncSession, user_id: str | None) -> int | None:
         return None
 
 
-async def get_author(session: AsyncSession, handle: str, *, with_views: bool) -> PublicAuthorDetail:
+async def get_author(
+    session: AsyncSession, handle: str, *, follows_enabled: bool, with_views: bool
+) -> PublicAuthorDetail:
     # anything else cannot be stored, and PostgreSQL rejects NUL in a query parameter
     row = await repositories.find_author(session, handle) if HANDLE.fullmatch(handle) else None
     if row is None:
         raise NotFoundError("作者不存在", headers={"Cache-Control": "no-store"})
     profile, count = row
     views = await _views(session, profile.user_id) if with_views else None
-    return PublicAuthorDetail(**_public(profile, count).model_dump(), views=views)
+    return PublicAuthorDetail(
+        **_public(profile, count).model_dump(),
+        followable=follows_enabled and count > 0,
+        views=views,
+    )
 
 
 def _has(value: str, categories: frozenset[str]) -> bool:

@@ -24,16 +24,19 @@ function saveFile(data: ReaderExport): void {
 }
 
 type Props = {
+  /** Following is switched on, so what is kept includes whom the reader follows. */
+  follows?: boolean
   onErased(): void
   /** Nobody is signed in any more. The page says so, for everything on it. */
   onSignedOut(): void
 }
 
 /** The reader takes along or erases what the blog keeps about them. */
-export default function DataSection({ onErased, onSignedOut }: Props) {
+export default function DataSection({ follows, onErased, onSignedOut }: Props) {
   const { authUrl } = useAccountEntry()
   const { lang } = useI18n()
   const t = (key: DataKey) => dataText(lang, key)
+  const named = (key: 'about' | 'eraseMeans' | 'erased') => t(follows ? `${key}Follows` : key)
   const id = useId()
   const [exporting, setExporting] = useState<Progress>('idle')
   const [erasing, setErasing] = useState<Progress>('idle')
@@ -95,7 +98,7 @@ export default function DataSection({ onErased, onSignedOut }: Props) {
       <h2 id={`${id}-title`} ref={heading} tabIndex={-1} className={styles.sectionTitle}>
         {t('myData')}
       </h2>
-      <p className={styles.text}>{t('about')}</p>
+      <p className={styles.text}>{named('about')}</p>
       <div className={styles.buttons}>
         <button
           type="button"
@@ -149,7 +152,7 @@ export default function DataSection({ onErased, onSignedOut }: Props) {
             {t('eraseQuestion')}
           </p>
           <p id={`${id}-means`} className={styles.text}>
-            {t('eraseMeans')}
+            {named('eraseMeans')}
           </p>
           <div className={styles.buttons}>
             <button
@@ -174,7 +177,7 @@ export default function DataSection({ onErased, onSignedOut }: Props) {
       )}
       <div className={styles.notice} role="status">
         {erasing === 'busy' && t('erasing')}
-        {erasing === 'done' && t('erased')}
+        {erasing === 'done' && named('erased')}
         {eraseFailure && (
           <Notice
             failure={eraseFailure}

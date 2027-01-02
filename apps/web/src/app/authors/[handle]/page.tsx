@@ -1,6 +1,8 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { cache } from 'react'
+// Not through an index: whoever imports one downloads everything in it.
+import FollowButton from '@/features/author-follows/FollowButton'
 import { AuthorPage } from '@/features/author-profile'
 import { apiOptions } from '@/lib/api'
 import { getAuthor, listPosts } from '@/lib/api-client'
@@ -78,7 +80,13 @@ export default async function AuthorRoute(props: Props) {
       ) : (
         <DocumentTitle k="authorsTitle" />
       )}
-      <AuthorPage {...opened} />
+      <AuthorPage
+        {...opened}
+        // Absent from an older API, which means it cannot.
+        follow={
+          opened.author?.followable ? <FollowButton handle={opened.author.handle} /> : undefined
+        }
+      />
     </>
   )
 }

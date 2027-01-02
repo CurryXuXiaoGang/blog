@@ -244,6 +244,11 @@ test('退出页写清楚后果__被停写的人看到会留下什么，仍能退
   await expect(page.getByRole('heading', { level: 2, name: '已退出写作' })).toBeVisible()
 })
 
+const UNAFFECTED = {
+  zh: '你的点赞、收藏、关注和昵称不受影响，可以在「我的」页面导出或删除。别人对你的关注会删除。',
+  en: 'Your likes, favorites, follows and nickname aren’t affected; you can export or delete them on “My page”. Other people’s follows of you will be deleted.',
+}
+
 // With SCREENSHOTS=1 it also takes the pictures the owner reviews.
 for (const [state, zh, en] of [
   ['open', '要重新点「开始写作」才能再写', 'you need to choose “Start writing” again'],
@@ -259,18 +264,20 @@ for (const [state, zh, en] of [
       if (state === 'closed') openWriting(false)
       await signIn(context, 'stranger')
       await page.goto('/write/data')
-      for (const [lang, intro, myPage] of [
-        ['zh', zh, '我的'],
-        ['en', en, 'My page'],
+      for (const [lang, intro, myPage, unaffected] of [
+        ['zh', zh, '我的', UNAFFECTED.zh],
+        ['en', en, 'My page', UNAFFECTED.en],
       ] as const) {
         if (lang === 'en') await page.getByRole('button', { name: 'English' }).first().click()
-        for (const width of [390, 1280]) {
+        for (const width of [320, 390, 1280]) {
           await page.setViewportSize({ width, height: 844 })
           await expect(page.getByText(intro)).toBeVisible()
           const link = page.locator('main').getByRole('link', { name: myPage, exact: true })
           await expect(link).toHaveAttribute('href', '/me')
           // part of its sentence, not a line of its own
           await expect(link).toHaveCSS('display', 'inline')
+          // the stack has following switched on
+          await expect(link.locator('..')).toHaveText(unaffected)
           expect(await hasNoHorizontalScroll(page), `${lang} ${width}`).toBe(true)
           if (process.env['SCREENSHOTS']) {
             const path = `../../.superpowers/shots/leave-${state}-${lang}-${width}.png`

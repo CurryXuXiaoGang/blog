@@ -32,6 +32,8 @@ async def list_authors(
 async def get_author(
     request: Request, session: Annotated[AsyncSession, Depends(get_session)], handle: str
 ) -> Response:
-    with_views = request.app.state.settings.view_count_enabled
-    author = await service.get_author(session, handle, with_views=with_views)
+    settings = request.app.state.settings
+    author = await service.get_author(
+        session, handle, follows_enabled=settings.follows_on, with_views=settings.view_count_enabled
+    )
     return cached_json(request, author, {})

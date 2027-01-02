@@ -18,6 +18,7 @@ from app.content.inbox.service import DraftStore
 from app.content.interactions.cleanup import erase_deleted_account, run_cleanup
 from app.content.interactions.views_service import ViewDedupe, run_expiry
 from app.content.media.changes import settle
+from app.content.media.thumbnails import Thumbnails
 from app.content.search.index import SearchIndex
 from app.core.account_events import AccountCleanup
 from app.core.admin import install_private_middleware
@@ -150,6 +151,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.reader_memory = ByteBudget(
         _IMAGE_MEMORY_BYTES, wait_seconds=_IMAGE_MEMORY_WAIT_SECONDS
     )
+    app.state.thumbnails = Thumbnails()
     app.state.export_memory = ByteBudget(
         _EXPORT_MEMORY_BYTES, wait_seconds=_IMAGE_MEMORY_WAIT_SECONDS
     )
@@ -174,6 +176,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # likes and favorites, for each account; what the minute refuses takes nothing from the day's
     app.state.reaction_minute_rate = KeyedWindowCounter(30, 60)
     app.state.reaction_daily_rate = KeyedWindowCounter(500, 86400)
+    # follows and unfollows, counted apart from likes and favorites
+    app.state.follow_minute_rate = KeyedWindowCounter(30, 60)
+    app.state.follow_daily_rate = KeyedWindowCounter(200, 86400)
     app.state.export_rate = KeyedWindowCounter(5, 3600)  # a reader's own data, for each account
     app.state.submit_rate = KeyedWindowCounter(DAILY_SUBMITS, 86400)  # posts handed in for review
     app.state.start_rate = KeyedWindowCounter(DAILY_STARTS, 86400)  # times of starting to write
@@ -188,6 +193,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.export_counts,
         app.state.reaction_minute_rate,
         app.state.reaction_daily_rate,
+        app.state.follow_minute_rate,
+        app.state.follow_daily_rate,
         app.state.export_rate,
         app.state.submit_rate,
         app.state.start_rate,
@@ -198,8 +205,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     owner = _settings.author_account_id
     app.state.account_cleanups = list[AccountCleanup](
         [
-            erase_deleted_account,
+            # the author first: the other way round, whom an account follows would be locked
+            # before who follows it, and two notices could deadlock (add-author-follows D29)
             account_cleanup(None if owner is None else owner.get_secret_value()),
+            erase_deleted_account,
         ]
     )
     app.state.feed_rate = WindowCounter(120, 60)  # both addresses, all readers (design D21)

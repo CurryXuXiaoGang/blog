@@ -24,7 +24,7 @@ from app.core.readers.models import DeletedAccount
 from tests.integration.admin_client import build_app
 from tests.integration.author_content import stored_rows
 from tests.integration.overlap import overlapped
-from tests.integration.posts_factory import make_post
+from tests.integration.posts_factory import make_post, make_profile
 from tests.integration.reader_client import OTHER_READER, READER, reader_client, reader_token
 
 _T = datetime(2026, 1, 1, 8, 0, tzinfo=UTC)
@@ -550,24 +550,41 @@ async def test_限流记录每分钟清除__开关关闭时也清除(
     assert set(waits) == {60}
 
 
-async def test_读者数据不含邮箱__点赞收藏后库里只有编号与昵称(
-    reader: httpx.AsyncClient, db_session: AsyncSession
+async def test_读者数据不含邮箱__点赞收藏关注后库里只有编号与昵称(
+    postgres_url: str, db_session: AsyncSession
 ) -> None:
+    await make_profile(db_session, "curry", "站长", user_id=None)
     await make_post(db_session, "a", published_at=_T)
     email = "reader@example.com"
     used = reader_token(nickname="读者甲", nickname_rev=1, email=email)
-    for action in ("like", "favorite"):
-        response = await _react(reader, action, headers={"Cookie": f"cx_access={used}"})
-        assert response.status_code == 200, response.text
+    cookie = {"Cookie": f"cx_access={used}"}
+    app = build_app(
+        postgres_url,
+        reactions_enabled=True,
+        author_profiles_enabled=True,
+        author_follows_enabled=True,
+    )
+    async with reader_client(postgres_url, app=app) as client:
+        responses = [
+            await _react(client, "like", headers=cookie),
+            await _react(client, "favorite", headers=cookie),
+            await client.put(
+                "/api/v1/me/follows", json={"handle": "curry", "following": True}, headers=cookie
+            ),
+        ]
+    assert [r.status_code for r in responses] == [200] * 3, [r.text for r in responses]
 
     await db_session.rollback()
-    stored = ""
-    for name in ("readers", "post_likes", "post_favorites"):
+    stored = {}
+    for name in ("readers", "post_likes", "post_favorites", "author_follows"):
         statement = text(f"SELECT t::text FROM {name} AS t")  # noqa: S608
-        stored += "\n".join((await db_session.execute(statement)).scalars().all())
-    assert READER in stored and "读者甲" in stored
+        stored[name] = "\n".join((await db_session.execute(statement)).scalars().all())
+    # each table that is searched has the reader's row
+    assert all(READER in rows for rows in stored.values())
+    everything = "\n".join(stored.values())
+    assert "读者甲" in everything
     for secret in (email, used, *used.split(".")[1:]):
-        assert secret not in stored
+        assert secret not in everything
 
 
 # with microseconds, which the round trip through the API has to keep

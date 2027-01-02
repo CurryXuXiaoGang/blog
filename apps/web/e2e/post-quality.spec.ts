@@ -91,8 +91,11 @@ test(`${REQUIREMENT} / 脚本体积`, async ({ request }) => {
   seedPosts(WITH_NEIGHBOURS)
   const response = await request.get('/posts/sample/')
   expect(response.status()).toBe(200)
+  const html = await response.text()
+  // The sample's author can be followed, so the numbers include the button of the author card.
+  expect(html).toContain('data-follow="curry"')
 
-  const sources = [...(await response.text()).matchAll(/<script\b[^>]*>/g)]
+  const sources = [...html.matchAll(/<script\b[^>]*>/g)]
     .map(([tag]) => tag)
     .filter((tag) => !/\snomodule\b/i.test(tag))
     .flatMap((tag) => /\ssrc="([^"]+)"/.exec(tag)?.[1] ?? [])

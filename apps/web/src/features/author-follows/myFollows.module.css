@@ -1,0 +1,22 @@
+/* What the section adds to those of /me it shares its look with — tokens only. */
+
+.follows button:not([aria-disabled='true']):active {
+  background-color: var(--border);
+}
+
+/* As high as the link, so that names with and without one take the same room. */
+.name {
+  display: flex;
+  align-items: center;
+  min-height: var(--space-12);
+  margin: 0;
+  color: var(--fg);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: var(--leading-snug);
+}
+
+/* Reads like the other empty states of /me. */
+.nobody {
+  margin: 0;
+}

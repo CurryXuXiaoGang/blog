@@ -403,6 +403,26 @@ deploy/deploy.sh release
 - 不得回滚到没有读者数据清理的版本，出问题优先向前修复。关掉开关不算回滚，清理照常进行。
 - 登录服务不能重发博客已经答过 2xx 的通知。漏删只能人工对照：找出博客库里有、而登录服务的 `users` 表里没有的账号编号。这个办法没有演练过。
 
+## 关注开关
+
+后端配置项 `AUTHOR_FOLLOWS_ENABLED`，应用默认 `false`，`cfn/app.yaml` 没有设它，所以线上是关着的。作者资料开关（`AUTHOR_PROFILES_ENABLED`）关着时等于关。关着时没有「关注」按钮和「喜欢」页签，`/following` 是 404，导出里的 `follows` 是空的（开过又关掉时除外）。`/me` 读关注名单得到 404 时与原来一样；这次读取超过 1 秒会写「正在读取」，失败（接口报错、断网、限流）会写「暂时读不出来」等现有的话与「重试」，都不提关注。
+
+打开的办法：在 `cfn/app.yaml` 后端容器的 `Environment` 里加上这一项、值为 `'true'`（同步改 `tests/assert_templates.py`），走一次发布。
+
+打开前，下面几条缺一不可（来源：`openspec` 里 add-author-follows 的 design.md「上线门禁」）：
+
+- 隐私政策的关注条款原文给主人看过、他同意（要单独同意），并已上线；「curryxu主页」拿定稿核对过分支与提交。数据说明的开头在开关开着时写「你点赞、收藏或关注后」（英文「Once you like or favorite a post or follow an author」），这句要和政策那一句一起拿给主人看（design D34），他还没有看过。退出写作页在开关开着时写「你的点赞、收藏、关注和昵称不受影响，可以在「我的」页面导出或删除。别人对你的关注会删除。」（英文「Your likes, favorites, follows and nickname aren’t affected; you can export or delete them on “My page”. Other people’s follows of you will be deleted.」），这句也要一起给他看（design D39），他同样还没有看过。
+- 带关注清理的版本已经在开关关着时发布，旧任务全部换掉。否则新旧任务并存时同一读者可能一次看得到、一次看不到，旧任务收到注销通知也不删关注记录。
+- 数据库备份保留多久，与政策里写的一致（打开前核对）。
+- 键盘焦点的两处已经修好：按钮变成「这是你」的一刻，和限流的提示到时间自己消失的一刻，焦点不再落到页面上（见 add-author-follows 的 tasks.md「Workflow follow-up」）。写这一条时还没有修。
+- 打开开关由主人单独同意。同意政策原文、合并代码、过夜授权都不包括这一条。
+
+打开之后：
+
+- 不得回滚到带关注清理的版本之前：回滚过去，账号注销清不掉关注记录。关掉开关不解除这条限制。版本怎么查见[回滚](#回滚)。
+- 要关掉：删掉 `cfn/app.yaml` 里这一项（同步改 `tests/assert_templates.py`），走一次发布。已存的关注保留。导出、删除自己的数据和账号注销后的清除不受开关控制，关着也照常工作。
+- `rollback.sh` 部署的是运行它的那份本地检出里的模板：在没有这一项的旧检出里运行会把开关关掉。
+
 ## 账号功能下线的上线步骤
 
 博客不再自己提供账号，账号与协议页改到 `curryxu.com`。这一节只在这次改动上线时做一次，做完后日常发布照旧。
@@ -766,6 +786,12 @@ deploy/deploy.sh rollback <标签>
 
 点赞与收藏打开以后，不要回滚到 PR 57（update-reaction-requests）之前的镜像，否则文章地址又会进访问日志，见「点赞与收藏开关」。
 
+关注打开过之后，不得回滚到带关注清理的版本之前，见「关注开关」。回滚过去，账号注销后那个人自己的关注记录不删，留下账号编号；读者删除自己的数据时也删不掉关注记录。回滚前确认目标标签包含它，没有任何输出即包含：
+
+```bash
+git cat-file -e <标签>:apps/api/app/content/follows/service.py
+```
+
 **不要整体 revert 合并提交。** 发布出问题时用上面的 rollback 换回旧镜像。已经在线上执行过的迁移文件（`apps/api/alembic/versions/`）不能从仓库里删掉：线上数据库记着它的版本号，删掉后下一次发布会停在迁移这一步，线上仍是旧版本。确实要撤掉功能时，保留迁移文件，只撤其他代码。
 
 其余参数（集群名、子网、期望任务数、规格）从线上的应用栈读出来再显式传入，不需要重新指定，所以回滚只换镜像，任务内存等规格保持线上现值，不会改回模板里的值。后端用的仓库地址、日志组、数据库地址和密钥 ARN 取自 `base` 栈输出。
@@ -798,14 +824,14 @@ git cat-file -e <标签>:apps/api/app/content/review/profiles_service.py
 
 什么时候做：误回滚到上表的版本之后，或怀疑某次注销通知没有处理。**这个办法没有在线上演练过**，仓库里也没有连线上数据库的脚本，由能连两个数据库的管理员做。下面的查询都只读。结果里是账号编号，只存在自己电脑的临时文件里，用完删掉；不要贴进日志、issue、PR 或聊天。
 
-1. 连博客库，先设成只读，再核对保存账号编号的表是不是只有这 11 张。多出来的表要补进第 2 步的查询：
+1. 连博客库，先设成只读，再核对保存账号编号的表是不是只有这 12 张。多出来的表要补进第 2 步的查询：
 
    ```sql
    SET default_transaction_read_only = on;
    SELECT table_name FROM information_schema.columns
    WHERE table_schema = 'public' AND column_name = 'user_id' ORDER BY table_name;
-   -- author_profiles、authors、deleted_accounts、media、post_favorites、post_likes、
-   -- post_reviews、post_working_copies、posts、readers、writing_stops
+   -- author_follows、author_profiles、authors、deleted_accounts、media、post_favorites、
+   -- post_likes、post_reviews、post_working_copies、posts、readers、writing_stops
    ```
 
 2. 把下面的查询存成 `blog-ids.sql`，用 `psql -qAt -f blog-ids.sql -o blog-ids.txt` 运行。每行是「账号编号|表名|行数」，不含已注销标记（`deleted_accounts`，它本来就是给已注销账号留的）：
@@ -823,6 +849,7 @@ git cat-file -e <标签>:apps/api/app/content/review/profiles_service.py
      UNION ALL SELECT user_id, 'readers' FROM readers
      UNION ALL SELECT user_id, 'post_likes' FROM post_likes
      UNION ALL SELECT user_id, 'post_favorites' FROM post_favorites
+     UNION ALL SELECT user_id, 'author_follows' FROM author_follows
    ) AS held
    WHERE user_id IS NOT NULL AND user_id NOT IN ('removed', 'departed')
    GROUP BY user_id, source ORDER BY user_id, source;

@@ -18,7 +18,7 @@ import { DocumentTitle } from '@/lib/i18n/DocumentTitle'
 import { translate } from '@/lib/i18n/messages'
 import { requestLang } from '@/lib/i18n/server'
 import { T } from '@/lib/i18n/T'
-import { hotRequested, sortsOf } from '@/lib/list-sort'
+import { followingOf, hotRequested, sortsOf } from '@/lib/list-sort'
 import { pageDescription } from '@/lib/page-descriptions'
 import { pageMetadata, siteUrl } from '@/lib/page-metadata'
 import { pageNumber } from '@/lib/page-number'
@@ -154,8 +154,18 @@ export default async function TagsPage({ searchParams }: Props) {
   if (category) {
     const { page, hot, latest, base, here } = opened
     const posts = 'posts' in opened ? opened.posts : undefined
-    // "Latest" alone is no choice, so there are tabs only with likes on.
-    const tabs = sortsOf(posts).includes('likes') ? <SortTabs base={latest} hot={hot} /> : undefined
+    // "Latest" alone is no choice, so there are tabs only with something beside it.
+    const liked = sortsOf(posts).includes('likes')
+    const following = followingOf(posts)
+    const tabs =
+      liked || following ? (
+        <SortTabs
+          base={latest}
+          current={hot ? 'hot' : 'latest'}
+          hot={liked}
+          following={following}
+        />
+      ) : undefined
     const hotTitle = (lang: 'zh' | 'en') =>
       `${categoryLabel(lang, category)} · ${SORT_TEXT[lang].hot} · curryxu`
     return (

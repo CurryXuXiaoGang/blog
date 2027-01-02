@@ -11,7 +11,8 @@ type Props = {
   /** At the right of the title, before the search form; only the home page has one. */
   action?: React.ReactNode
   search: React.ReactNode
-  heading: React.ReactNode
+  /** Left out where the list has no name that may be said. */
+  heading?: React.ReactNode
   /** The orders of the list, at the top of its card. */
   tabs?: React.ReactNode
   /** The heading is for screen readers only: the card opens with something else. */
@@ -22,7 +23,7 @@ type Props = {
 /** The frame of a list of posts: title and search, the categories, then the card of the list. */
 export default function ListingLayout(props: Props) {
   const { current, ranking, action, search, heading, tabs, quietHeading, children } = props
-  const title = (
+  const title = heading && (
     <h2 id="latest-posts" className={quietHeading ? list.srOnly : styles.listTitle}>
       {heading}
     </h2>
@@ -37,8 +38,8 @@ export default function ListingLayout(props: Props) {
         {search}
       </div>
       <CategoryNav current={current} ranking={ranking} />
-      <section className={styles.card} aria-labelledby="latest-posts">
-        {quietHeading ? title : <div className={styles.listHead}>{title}</div>}
+      <section className={styles.card} aria-labelledby={heading ? 'latest-posts' : undefined}>
+        {quietHeading || !heading ? title : <div className={styles.listHead}>{title}</div>}
         {tabs}
         {children}
       </section>

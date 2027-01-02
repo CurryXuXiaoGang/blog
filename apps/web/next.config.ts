@@ -51,12 +51,18 @@ const nextConfig: NextConfig = {
       },
       // Why: these pages act with the login of the author or the reader (/me erases data), so no
       // page may frame them.
-      ...['/write', '/write/edit', '/write/images', '/write/profile', '/write/data', '/me'].map(
-        (source) => ({
-          source,
-          headers: [{ key: 'Content-Security-Policy', value: "frame-ancestors 'none'" }],
-        }),
-      ),
+      ...[
+        '/write',
+        '/write/edit',
+        '/write/images',
+        '/write/profile',
+        '/write/data',
+        '/me',
+        '/following',
+      ].map((source) => ({
+        source,
+        headers: [{ key: 'Content-Security-Policy', value: "frame-ancestors 'none'" }],
+      })),
     ]
   },
 }

@@ -183,6 +183,10 @@
   font-size: var(--text-sm);
 }
 
+.follow {
+  margin-top: var(--space-4);
+}
+
 /* One cell for each number there is, so that a single one fills the row. Desktop only. */
 .figures {
   display: none;

@@ -189,17 +189,19 @@ test('按钮的脚本没下来：点赞数仍在，恢复后点「重试」可�
   const later = (url: URL) => url.pathname.endsWith('.js') && !named.has(url.pathname)
   await page.route(later, (route) => route.abort())
   await page.goto('/posts/p1/')
+  // The author card loses its script as well, and has a notice of its own.
+  const rail = page.getByRole('group', { name: '互动' })
 
-  await expect(page.getByText('暂时读不出来')).toBeVisible()
+  await expect(rail.getByText('暂时读不出来')).toBeVisible()
   await expect(like(page)).toHaveAccessibleName('点赞 0')
   await expect(like(page).getByText('0', { exact: true })).toBeVisible()
   await expect(like(page)).toHaveAttribute('aria-disabled', 'true')
   await expect(page.getByRole('heading', { level: 1, name: '示例：第 1 篇' })).toBeVisible()
 
   await page.unroute(later)
-  await page.getByRole('button', { name: '重试' }).click()
+  await rail.getByRole('button', { name: '重试' }).click()
   await expect(like(page)).toHaveAttribute('aria-disabled', 'false')
-  await expect(page.getByText('暂时读不出来')).toHaveCount(0)
+  await expect(rail.getByText('暂时读不出来')).toHaveCount(0)
   const answer = written(page)
   await like(page).click()
   await answer

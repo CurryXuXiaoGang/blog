@@ -234,6 +234,21 @@ async def read_admin_media(
     return private_image(await service.read_for_author(media_id, deleted=deleted))
 
 
+def _public_headers(etag: str) -> dict[str, str]:
+    return {"ETag": etag, "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"}
+
+
+async def _read_thumbnail(name: str, request: Request, service: MediaService) -> Response:
+    media = await service.find_public_thumbnail(name)
+    etag = f'"{media.id.hex}-thumb"'
+    headers = _public_headers(etag)
+    if is_cached(request, etag):
+        return Response(status_code=304, headers=headers)
+    state = request.app.state
+    data = await service.read_thumbnail(media, state.reader_traffic, state.thumbnails)
+    return Response(data, media_type="image/jpeg", headers=headers)
+
+
 @public_media_router.get(
     "/{name}",
     response_class=Response,
@@ -244,10 +259,12 @@ async def read_admin_media(
     },
 )
 async def read_media(name: str, request: Request, service: PublicService) -> Response:
+    if name.endswith("-thumb.jpg"):
+        return await _read_thumbnail(name, request, service)
     media = await service.find_public(name)
     # the bytes under an id never change, so the id names them
     etag = f'"{media.id.hex}"'
-    headers = {"ETag": etag, "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"}
+    headers = _public_headers(etag)
     if is_cached(request, etag):
         return Response(status_code=304, headers=headers)
     reading = await service.read_public(media, request.app.state.reader_traffic)

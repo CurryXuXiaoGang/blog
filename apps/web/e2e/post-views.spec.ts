@@ -2,7 +2,7 @@
  * e2e tests for the view count on the article page (post-views). scripts/e2e.sh switches it on.
  */
 import AxeBuilder from '@axe-core/playwright'
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
+import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { clearPosts, seedPosts, setViews } from './seed'
 
 test.afterEach(() => clearPosts())
@@ -153,8 +153,8 @@ test('停留后计一次阅读 / 停留满 5 秒 / 计数失败：客户端没�
 }) => {
   seed(10)
   const first = new Set((await firstScripts(request)).map((src) => new URL(src, baseURL).href))
-  // With likes on, the like button's script holds the client too and is blocked with it,
-  // so "暂时读不出来" next to the buttons is expected here.
+  // With likes and follows on, the scripts of those buttons hold the client too and are blocked
+  // with it, so "暂时读不出来" in both places is expected here.
   const blocked: string[] = []
   await page.route('**/_next/static/**/*.js', async (route) => {
     const response = await route.fetch()
@@ -178,13 +178,16 @@ test('停留后计一次阅读 / 停留满 5 秒 / 计数失败：客户端没�
   page.on('request', (r) => r.method() === 'POST' && sent.push(r.url()))
 
   await page.goto('/posts/a/')
-  // The like button's script is asked for first, and its retry is over once this shows.
-  await expect(page.getByText('暂时读不出来')).toBeVisible()
-  const likeScripts = new Set(blocked)
-  expect(likeScripts.size).toBeGreaterThan(0)
+  // The scripts of the like and the follow button are asked for first, and their retries are over
+  // once both of these show.
+  const unread = (place: Locator) => place.getByText('暂时读不出来')
+  await expect(unread(page.getByRole('group', { name: '互动' }))).toBeVisible()
+  await expect(unread(page.getByRole('region', { name: '关于作者' }))).toBeVisible()
+  const buttonScripts = new Set(blocked)
+  expect(buttonScripts.size).toBeGreaterThan(0)
   // A file not blocked until now is the one the count asks for at second 5.
   await expect
-    .poll(() => blocked.some((url) => !likeScripts.has(url)), { timeout: 15_000 })
+    .poll(() => blocked.some((url) => !buttonScripts.has(url)), { timeout: 15_000 })
     .toBe(true)
   // Time for the retry of that download, and for a POST or an error to follow.
   await page.waitForTimeout(2000)

@@ -1,0 +1,107 @@
+/* The followed authors' posts, inside the list card — tokens only (docs/baseline/design.md §2.1). */
+
+/* A grid, so that a long name or title cannot widen the card. */
+.following {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding-block: var(--space-6) var(--space-3);
+}
+
+/* Not `display: none`: that can hide it from screen readers. */
+.status:empty {
+  padding: 0;
+}
+
+/* The retry button is the notice's; it shows that it is pressed like any other here. */
+.status button:active {
+  background-color: var(--border);
+}
+
+/* Nothing to list, and the next step: centred, with more room above than below. */
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-6) 0 var(--space-3);
+  color: var(--fg-2);
+  text-align: center;
+}
+
+.state p {
+  margin: 0;
+}
+
+.count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+  margin: 0;
+  padding-block-start: var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--tap-target);
+  min-width: var(--tap-target);
+}
+
+.link:hover {
+  color: var(--accent-hover);
+}
+
+.link:active {
+  color: var(--accent-active);
+}
+
+/* "Next" alone is narrower than a finger (design.md §7). Only here: other lists look as they did. */
+@media (max-width: 1023.98px) {
+  .following nav a {
+    justify-content: center;
+    min-width: var(--tap-target);
+  }
+}
+
+.skeleton {
+  display: grid;
+  gap: var(--space-3);
+  padding-block: var(--space-4);
+}
+
+.skeleton span {
+  height: var(--space-5);
+  background-color: var(--surface-warm);
+  border-radius: var(--radius-sm);
+}
+
+.skeleton span:nth-child(2) {
+  width: 80%;
+}
+
+.skeleton span:nth-child(3) {
+  width: 40%;
+}
+
+/* For screen readers only. */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

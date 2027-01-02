@@ -930,3 +930,58 @@ describe('直接打开下载地址被拒时回到页面', () => {
     expect(note).not.toHaveTextContent('同时下载的请求太多')
   })
 })
+
+describe('退出页写清楚后果', () => {
+  const states = [
+    ['还能再写', {}],
+    ['写作关着', { openWriting: false }],
+    ['被停写', { stoppedAt: 1799129002 }],
+  ] as const
+  const sentences = {
+    zh: {
+      page: '我的',
+      on: '你的点赞、收藏、关注和昵称不受影响，可以在「我的」页面导出或删除。别人对你的关注会删除。',
+      off: '你的点赞、收藏和昵称不受影响，可以在「我的」页面导出或删除。',
+      named: /关注/,
+    },
+    en: {
+      page: 'My page',
+      on: 'Your likes, favorites, follows and nickname aren’t affected; you can export or delete them on “My page”. Other people’s follows of you will be deleted.',
+      off: 'Your likes, favorites and nickname aren’t affected; you can export or delete them on “My page”.',
+      named: /follow/i,
+    },
+  }
+
+  describe.each(states)('%s', (_, state) => {
+    it.each(['zh', 'en'] as const)('退出页写清楚后果__关注开着时的一句话（%s）', async (lang) => {
+      api.myData.mockResolvedValue(status(state))
+      renderIn(lang, <DataPanel authUrl="https://curryxu.com" following />)
+      await settle()
+
+      const link = screen.getByRole('link', { name: sentences[lang].page })
+      expect(link).toHaveAttribute('href', '/me')
+      expect(link.closest('p')?.textContent).toBe(sentences[lang].on)
+    })
+
+    it.each([
+      ['zh', false],
+      ['zh', undefined],
+      ['en', false],
+      ['en', undefined],
+    ] as const)(
+      '退出页写清楚后果__关注关着或不知道时原文不变，不提关注（%s %s）',
+      async (lang, following) => {
+        api.myData.mockResolvedValue(status(state))
+        const { container } = renderIn(
+          lang,
+          <DataPanel authUrl="https://curryxu.com" following={following} />,
+        )
+        await settle()
+
+        const link = screen.getByRole('link', { name: sentences[lang].page })
+        expect(link.closest('p')?.textContent).toBe(sentences[lang].off)
+        expect(container.textContent).not.toMatch(sentences[lang].named)
+      },
+    )
+  })
+})

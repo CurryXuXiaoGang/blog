@@ -14,9 +14,11 @@ type Props = {
   page: number
   /** The articles on this page; absent when they could not be read. */
   posts?: PostPage
+  /** The follow button; absent when the author cannot be followed. */
+  follow?: React.ReactNode
 }
 
-export default function AuthorPage({ author, base, here, page, posts }: Props) {
+export default function AuthorPage({ author, base, here, page, posts, follow }: Props) {
   return (
     <div className={styles.page}>
       {/* Pen name and introduction are the author's words: never translated. */}
@@ -27,6 +29,7 @@ export default function AuthorPage({ author, base, here, page, posts }: Props) {
           <T k={author.postCount === 1 ? 'onePost' : 'postCount'} v={{ n: author.postCount }} />
         </p>
       )}
+      {follow && <div className={styles.follow}>{follow}</div>}
       <div className={styles.card}>
         {posts?.total === 0 ? (
           <div className={styles.empty}>

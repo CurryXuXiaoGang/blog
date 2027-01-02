@@ -99,12 +99,19 @@ class ExportedFavorite(_ExportedReaction):
     favorited_at: datetime
 
 
+class ExportedFollow(CamelModel):
+    name: str
+    handle: str
+    followed_at: datetime
+
+
 class ReaderExport(CamelModel):
     """Everything the blog keeps about the reader asking."""
 
     nickname: str | None
     likes: list[ExportedLike]
     favorites: list[ExportedFavorite]
+    follows: list[ExportedFollow]
     # always empty until readers can comment and report
     comments: list[object]
     reports: list[object]

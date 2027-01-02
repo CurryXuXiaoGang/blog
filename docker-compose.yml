@@ -71,6 +71,8 @@ services:
       VIEW_COUNT_ENABLED: ${VIEW_COUNT_ENABLED:-false}
       # likes and favorites are off unless asked for; production turns them on (deploy/cfn/app.yaml)
       REACTIONS_ENABLED: ${REACTIONS_ENABLED:-false}
+      # and following authors, which also needs the profiles above
+      AUTHOR_FOLLOWS_ENABLED: ${AUTHOR_FOLLOWS_ENABLED:-false}
       # images go to the s3 service above; the credentials are placeholders, never a real login
       MEDIA_BUCKET: curryxu-media-local
       S3_ENDPOINT_URL: http://s3:5000

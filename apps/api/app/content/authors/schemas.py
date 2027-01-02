@@ -15,6 +15,8 @@ class PublicAuthor(CamelModel):
 
 
 class PublicAuthorDetail(PublicAuthor):
+    # whether a reader can follow them now
+    followable: bool
     # null while view counting is switched off, or when the total could not be read
     views: int | None
 

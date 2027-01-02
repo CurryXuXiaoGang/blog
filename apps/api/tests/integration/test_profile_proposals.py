@@ -32,6 +32,7 @@ from tests.integration.admin_client import (
 )
 from tests.integration.overlap import overlapped
 from tests.integration.posts_factory import make_post, make_profile
+from tests.integration.reader_client import OTHER_READER, reader_token
 from tests.integration.test_review_privacy import public_answers
 
 _PROFILE = "/api/v1/admin/profile"
@@ -618,3 +619,28 @@ async def _commits_fail(session: AsyncSession) -> AsyncIterator[None]:
         await session.rollback()
         await session.execute(text("DROP FUNCTION refuse_commit() CASCADE"))
         await session.commit()
+
+
+async def test_喜欢与关注导出__只写站长通过了的笔名(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    """add-author-follows: what a reader sees of whom they follow, while a new name waits."""
+    async with _site(postgres_url, db_session, author_follows_enabled=True) as site:
+        await _publish(db_session, WRITER, "jia-post")
+        reader = {"Cookie": f"cx_access={reader_token(OTHER_READER)}"}
+        body = {"handle": "jia", "following": True}
+        followed = await site.writer.put("/api/v1/me/follows", json=body, headers=reader)
+        assert followed.status_code == 200, followed.text
+        assert (await site.save(_NEW_NAME, _NEW_BIO)).status_code == 200
+
+        listed, feed, export = [
+            await site.writer.get(path, headers=reader)
+            for path in ("/api/v1/me/follows", "/api/v1/me/follows/posts", "/api/v1/me/export")
+        ]
+
+    assert [item["name"] for item in listed.json()["items"]] == [_OLD_NAME]
+    assert [item["author"]["name"] for item in feed.json()["items"]] == [_OLD_NAME]
+    assert [item["name"] for item in export.json()["follows"]] == [_OLD_NAME]
+    for response in (listed, feed, export):
+        assert _NEW_NAME not in response.text
+        assert _NEW_BIO not in response.text

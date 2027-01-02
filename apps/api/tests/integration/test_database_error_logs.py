@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.content.authors.models import AuthorProfile
+from app.content.follows.models import AuthorFollow
 from app.content.interactions.models import PostFavorite, PostLike
 from app.content.models import Post
 from app.core.db.base import Base
@@ -27,6 +28,7 @@ from tests.service_logs import served
 
 _ACCOUNT = "900000000789"  # a fake account id
 _T = datetime(2026, 1, 1, tzinfo=UTC)
+_AUTHOR = uuid.uuid4()
 
 _KEYED: dict[str, tuple[type[Base], Callable[[uuid.UUID], dict[str, object]]]] = {
     "uq_readers_user_id": (Reader, lambda _: {"user_id": _ACCOUNT}),
@@ -38,6 +40,7 @@ _KEYED: dict[str, tuple[type[Base], Callable[[uuid.UUID], dict[str, object]]]] =
     ),
     "pk_post_likes": (PostLike, lambda post: {"post_id": post, "user_id": _ACCOUNT}),
     "pk_post_favorites": (PostFavorite, lambda post: {"post_id": post, "user_id": _ACCOUNT}),
+    "pk_author_follows": (AuthorFollow, lambda _: {"user_id": _ACCOUNT, "author_id": _AUTHOR}),
 }
 
 
@@ -82,6 +85,10 @@ async def test_登录凭据与账号编号不外泄__账号编号重复时日志
     by: str,
 ) -> None:
     post = await make_post(db_session, "hello", published_at=_T)
+    # a follow needs an author to point at
+    db_session.add(
+        AuthorProfile(id=_AUTHOR, user_id="900000000111", handle="followed", name="followed")
+    )
     model, values = _KEYED[constraint]
     db_session.add(model(**values(post.id)))
     await db_session.commit()
