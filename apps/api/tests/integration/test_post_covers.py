@@ -136,6 +136,36 @@ async def test_列表里的小图__各人用各人的图(
     assert await _covers(reader) == expected
 
 
+async def test_列表里的小图__同一页提到同一张图只有图的主人有(
+    reader: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    theirs, owners = await _media(db_session, user_id=WRITER), await _media(db_session)
+    for days, (slug, user_id, media) in enumerate(
+        (
+            ("yi-borrows", WRITER_B, theirs),
+            ("jia", WRITER, theirs),
+            ("owner-borrows", None, theirs),
+            ("jia-borrows", WRITER, owners),
+            ("owner", None, owners),
+        )
+    ):
+        await make_post(
+            db_session,
+            slug,
+            published_at=_T + timedelta(days=days),
+            body=_body(_name(media)),
+            user_id=user_id,
+        )
+
+    assert await _covers(reader) == {
+        "yi-borrows": None,
+        "jia": _thumbnail(theirs.id),
+        "owner-borrows": None,
+        "jia-borrows": None,
+        "owner": _thumbnail(owners.id),
+    }
+
+
 async def test_列表里的小图__超过像素上限或地址与图不符的跳过(
     reader: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:

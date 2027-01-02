@@ -131,3 +131,7 @@
 - 提前加载 WebP 的读取代码（design D36）。先写测试「缩图只加载用得到的格式」：1 failed（多出几十种格式），改后通过。样本含一张要摆正方向的照片。
 - `uv run pytest tests/unit/test_thumbnails.py` → 52 passed；`tests/integration/test_media_thumbnails.py` → 19 passed；`uv run mypy .`、`uv run ruff check .`、`uv run ruff format --check .` 无问题。
 - 用时的实测数字从记录里去掉，只写有上限、超过就停（协调者要求）。
+- 复查的改坏试验发现两处没有测试管着，代码本身是对的，补了测试（都是一开始就通过，用来守住它）：
+  - 「小图不带拍摄地点与设备」：JPEG、PNG、WebP 三种原图里放上地点与设备。临时把原图的信息写进小图 → 3 failed，别的照常通过；复原后通过。
+  - 「同一页提到同一张图只有图的主人有」：两位作者和站长的文章在同一页，提到同一张图。临时去掉 `cover_urls` 里的归属判断 → 1 failed、8 passed；复原后通过。
+  - 补完以后 `tests/unit/test_thumbnails.py` 55 passed，`tests/integration/test_post_covers.py` 9 passed；`mypy`、`ruff check`、`ruff format --check` 无问题。

@@ -131,6 +131,25 @@ def test_小图地址__手机竖拍按EXIF方向摆正() -> None:
     assert _near(small, (180, 220), BLUE)
 
 
+@pytest.mark.parametrize("kind", ["JPEG", "PNG", "WEBP"])
+def test_小图地址__小图不带拍摄地点与设备(kind: str) -> None:
+    exif = Image.Exif()
+    exif[ExifTags.Base.Orientation] = 6
+    exif[ExifTags.Base.Make] = "SampleMaker"
+    exif[ExifTags.Base.Model] = "SamplePhone 9"
+    place = {ExifTags.GPS.GPSLatitudeRef: "N", ExifTags.GPS.GPSLatitude: (12.0, 34.0, 56.0)}
+    exif[ExifTags.IFD.GPSInfo] = place
+    data = _encoded(_halves(900, 600, RED, BLUE), kind, exif=exif)
+    kept = Image.open(BytesIO(data)).getexif()
+    assert kept[ExifTags.Base.Model] == "SamplePhone 9"
+    assert kept.get_ifd(ExifTags.IFD.GPSInfo) == place
+
+    small = render_thumbnail(data)
+
+    assert not Image.open(BytesIO(small)).getexif()
+    assert not [word for word in (b"Exif", b"SampleMaker", b"SamplePhone") if word in small]
+
+
 @pytest.mark.parametrize(
     ("canvas", "frame"), [((10, 10), (4000, 2100)), ((2000, 2000), (3001, 2670))]
 )
