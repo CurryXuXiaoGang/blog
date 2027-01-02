@@ -29,6 +29,7 @@ const profile = (over: Partial<ReviewedProfile> = {}): ReviewedProfile => ({
   changed: false,
   first: false,
   mixedScripts: false,
+  uncommonLetters: false,
   ...over,
 })
 const detail = (over: Partial<ReviewDetail> = {}): ReviewDetail => ({
@@ -510,13 +511,64 @@ describe('审核页写明会一起公开的资料', () => {
 
   it.each([
     ['zh', '这个笔名混用了两种以上字母，长得一样的字可能不是同一个。'],
-    ['en', 'This pen name mixes letters from more than one alphabet.'],
+    [
+      'en',
+      'This pen name mixes letters from more than one alphabet. Some letters may look the same but be different characters.',
+    ],
   ] as const)('混用字母的提示（%s）', async (lang, said) => {
     const mixed = profile({ name: 'Мaria', first: true, changed: true, mixedScripts: true })
     api.review.mockResolvedValue(ok(detail({ profile: mixed })))
     await show(lang)
-    expect(screen.getByText(said, { exact: false })).toBeInTheDocument()
+    expect(screen.getByText(said)).toBeInTheDocument()
   })
+
+  const UNCOMMON = [
+    ['zh', '这个笔名用了少见的文字，看起来可能像别的名字。'],
+    ['en', 'This pen name uses uncommon characters, so it may look like a different name.'],
+  ] as const
+  const lisu = { name: '\ua4da\ua4f4\ua4e3\ua4e3\ua4ec', first: true, changed: true }
+
+  it.each(UNCOMMON)('少见文字的提示（%s）：只提示，照样能通过', async (lang, said) => {
+    const odd = profile({ ...lisu, uncommonLetters: true })
+    api.review.mockResolvedValue(ok(detail({ profile: odd })))
+    await show(lang)
+
+    expect(screen.getByText(said)).toBeInTheDocument()
+    expect(button(lang === 'zh' ? '通过并发布' : 'Approve and publish')).toBeEnabled()
+  })
+
+  it('又混用又少见：只显示混用那一句', async () => {
+    const both = profile({ ...lisu, uncommonLetters: true, mixedScripts: true })
+    api.review.mockResolvedValue(ok(detail({ profile: both })))
+    await show()
+
+    expect(screen.getByText(/混用了两种以上字母/)).toBeInTheDocument()
+    expect(screen.queryByText(UNCOMMON[0][1])).toBeNull()
+  })
+
+  it.each([
+    ['zh', '网站正在更新，请过几分钟刷新页面再通过。', '通过并发布', '退回'],
+    [
+      'en',
+      'The site is being updated. Refresh this page in a few minutes to approve this.',
+      'Approve and publish',
+      'Return',
+    ],
+  ] as const)(
+    '旧后端的答复没有资料这一项：页面照常，先不能通过（%s）',
+    async (lang, said, yes, no) => {
+      api.review.mockResolvedValue(ok({ ...detail(), profile: undefined }))
+      await show(lang)
+
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('示例：一篇投稿')
+      expect(screen.getByText('示例摘要')).toBeInTheDocument()
+      expect(screen.getByText(said)).toBeInTheDocument()
+      expect(screen.queryByText(/还没有填笔名|hasn’t set a pen name/)).toBeNull()
+      expect(screen.queryByRole('region', { name: /会一起公开的资料|Published along/ })).toBeNull()
+      expect(button(yes)).toBeDisabled()
+      expect(button(no)).toBeEnabled()
+    },
+  )
 
   it('笔名和简介只当文字显示', async () => {
     const bio = '<img src=x onerror=alert(1)>'

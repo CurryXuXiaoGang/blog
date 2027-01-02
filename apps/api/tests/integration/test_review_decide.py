@@ -1060,6 +1060,7 @@ async def test_文章带着新笔名一起审__第一篇文章(
         "changed": True,
         "first": True,
         "mixedScripts": False,
+        "uncommonLetters": False,
     }
     assert await _byline(reader) == ("乙一", 200, "乙一")
     assert await _profile(db_session) == before  # nothing of the profile had to change
@@ -1089,11 +1090,31 @@ async def test_文章带着新笔名一起审__等待中的新笔名随文章公
         "changed": True,
         "first": False,
         "mixedScripts": False,
+        "uncommonLetters": False,
     }
     assert await _byline(reader) == ("林二", 200, "林二")
     row = await _profile(db_session)
     assert _public_and_waiting(row) == ("林二", "", None, None, None)
     assert row["proposed_at"] is None
+
+
+@pytest.mark.usefixtures("profiles_on")
+async def test_审核页写明会一起公开的资料__文章全下线时不说现在公开的是什么(
+    writer: httpx.AsyncClient,
+    owner: httpx.AsyncClient,
+    reader: httpx.AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    post_id = await _published(db_session, status="unpublished", title="改过")
+    await _rename(writer, "林二")
+    submission = await _submit(writer, db_session, post_id)
+
+    seen = await _detail_profile(owner, submission)
+
+    assert await _byline(reader) == (None, 404, None)
+    assert seen is not None
+    assert (seen["name"], seen["changed"], seen["first"]) == ("林二", True, False)
+    assert seen["current"] is None  # readers see neither the name nor the bio
 
 
 @pytest.mark.usefixtures("profiles_on")
@@ -1118,6 +1139,7 @@ async def test_文章带着新笔名一起审__资料没有变化(
         "changed": False,
         "first": False,
         "mixedScripts": False,
+        "uncommonLetters": False,
     }
     assert await _shown(reader) == "改过"
     assert await _profile(db_session) == before

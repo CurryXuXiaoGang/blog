@@ -21,7 +21,7 @@ export const zh = {
   nameWaiting: '等待站长通过，读者现在看到的是「{name}」。',
   bioWaiting: '新简介等待站长通过，读者现在看到的还是旧的。',
   changeWaiting: '等待站长通过。',
-  awaitsFirstPost: '笔名、主页地址和简介会在第一篇文章通过时一起公开。',
+  awaitsFirstPost: '站长通过你的第一篇文章后，笔名、主页地址和简介会一起公开。',
   profileLimit: '24 小时内最多改 {n} 次资料，{time} 以后可以再改',
   profileChanged: '作者刚改了资料，请重新看一遍再决定',
   profileBusy: '有别的操作正在处理这份资料，请稍后再试',
@@ -390,7 +390,7 @@ export const en: Record<WriteKey, string> = {
     'Your new bio is waiting for the site owner’s approval. Readers still see the old one.',
   changeWaiting: 'Waiting for the site owner’s approval.',
   awaitsFirstPost:
-    'Your pen name, page address and bio become public when your first post is approved.',
+    'Your pen name, page address and bio become public once the site owner approves your first post.',
   profileLimit:
     'You can change your profile up to {n} times in 24 hours. You can change it again after {time}.',
   profileChanged:

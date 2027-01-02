@@ -248,3 +248,59 @@ PR 47 里断言旧网址、被本条取代的几处（这些改动随 `54fdb139`
 - 打开开关前按 design.md「对别人打开开关之前必须做完」逐条核对。
 - 截图：本 worktree 的 `.superpowers/shots/` 有开始写作、填错、被停写三组（390 与 1280，中英文，文字改后重拍）；首页、没开始、守则页是改文字之前拍的，这三页的文字这次没改；关闭一组由页面会话用假后端拍在它自己的目录里。
 - `9f15bc78` 的提交尾注写的是另一个模型名，没有改写历史。
+
+## 与 add-profile-review 合起来
+
+记录时间 2027-01-02。合入 `8d5988b1`（含博客后台 `4197622d`）与 `f8a2991f`（PR 47、51、56、57）。迁移唯一的头是 0021。本节之前的记录写于合并前。
+
+### 命令与结果
+
+| 命令 | 结果 |
+|---|---|
+| `uv run ruff check .`、`ruff format --check .`、`mypy .` | 通过 |
+| `pytest`（authors、review、site_admin、profile、feeds、writers、账号、迁移、读者清理与列出的单元测试） | 1665 passed |
+| `vitest run src/features src/app src/lib src/proxy.test.ts --maxWorkers=2` | 97 文件 4177 passed |
+| `tsc --noEmit`、`eslint .`、`prettier --check .` | 通过 |
+| `make api-contract` | PASSED |
+| `openspec validate --all --strict` | 26 passed |
+| `playwright test --list` | 838 条；e2e 本机没跑 |
+| 首屏脚本（`next build` + `next start`，接口用本机替身，量法同 `post-quality.spec.ts`） | 文章页 152927 字节、9 个文件（上限 153600，余 673）；`/write` 226756、`/write/edit` 226634（没有上限） |
+
+### 反证
+
+| 去掉的 | 结果 |
+|---|---|
+| `create_profile` 里的查重（实现前） | `test_start_writing_names` 8 failed |
+| 查重时的 `pen-names` 锁 | 「开始」与「别人改名」同时到达两条 failed；两人同时开始仍通过（在 `writers` 上已排队，design D52） |
+| `hold_writer` 的 `by_owner=True` | 停写后站长处理的两条 failed |
+| 订阅源署名的形近检查（实现前） | 3 failed |
+| 「我的主页」改回旧说明 | ProfileForm 2 failed |
+
+### 改了的旧测试
+
+- 名单中作者要写东西的，改用「开放写作已生效」的应用：test_profile_proposals、test_account_events、test_author_profiles 里的几条；e2e 的 blog-admin、profile-review 打开开关、结束时关回。
+- 站长通过要带 `profileSeen`：test_writing_stops、test_credential_privacy。
+- 开始写作的答复多三个字段：test_start_writing 的期望值。
+- 开始写作与改资料用同一套笔名规则：test_start_writing 里「CURRY」由 `name_taken` 改为 `name_reserved`（design D49）。
+- 第一次填笔名的说明换成开始写作页那一句：ProfileForm.test、profile-review.spec（design D51）。
+- open-writing.spec 给示例作者种一篇已发布的文章（作者主页要有文章才打得开），断言没改。
+- 权限表多一条断言：后台与资料审核的路由归在只给站长的一类。
+- test_migrations：开放写作那条改为 0020→0021 往返；被拒绝的语句也释放连接（否则删库偶尔失败）。
+
+没有删除、跳过或放宽测试。
+
+### 再合 PR 62 的最后提交（`bb888137`）
+
+- 7 个文件冲突，两边都留；客户端重新生成。首页的测试两边的用例整段都在，没有少。
+- `test_post_list_sort_api`「没通过的改动与下线的文章不上榜」失败过：名单里的作者要写文章，开关却关着（403 `writing_paused`）。改用「开放写作已生效」的应用（D22），断言没改。`test_post_list_api`「没公开的标题标签与数字都不出现」两条同样停在建草稿这一步，还没走到检查公开列表，不是泄漏；同样改法，断言没改。
+- e2e 的 `post-listing.spec.ts` 两条让名单里的作者写文章，同样打开开关、结束时关回，断言没改；排行榜那条多重建两次容器，时限由 120 秒改为 180 秒。
+- 本机：相关的后端测试、Vitest（首页、写作页、后台、代理与 lib）、ruff、mypy、tsc、eslint、prettier、api-contract 通过。端到端第一次在 GitHub 上跑合起来的结果。
+
+| 命令（本机，合并提交 `6a9e5835`） | 结果 |
+|---|---|
+| `pytest` 笔名、计数器、错误文字、开始写作、权限表、资料审核、列表排序、停写、迁移等 15 个文件 | 709 passed、1 failed（上面列表排序那条，改后通过） |
+| `pytest` 列表、审核、后台权限、导出、账号事件、同时到达等 8 个文件 | 435 passed、2 failed（上面公开列表那两条，改后通过） |
+| `pytest` test_post_list_api、test_author_and_reader、test_owner_stats、test_review_off_list | 148 passed |
+| `vitest` src/app、src/lib、open-writing、post-authoring、post-listing、blog-admin、代理 | 83 文件 3448 passed |
+
+PR 55 的目标分支暂时是 `feature/add-profile-review`，为了让 GitHub 跑合起来的结果。

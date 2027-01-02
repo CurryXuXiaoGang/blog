@@ -118,8 +118,8 @@
 - **THEN** 五次都被拒绝，笔名字段旁写「这个笔名是保留名，不能使用」；英文界面写「That pen name is reserved」
 
 #### Scenario: 形近字母
-- **WHEN** 甲依次把笔名改为首字母是西里尔字母的「сurry」、首字母是希腊字母的「οwner」、用数字 0 写的「r00t」
-- **THEN** 三次都被拒绝，提示是保留名
+- **WHEN** 甲依次把笔名改为首字母是西里尔字母的「сurry」、首字母是希腊字母的「οwner」、用数字 0 写的「r00t」、在没有点的 ı 上加一个组合点写的「admı̇n」、中间夹一个 U+2E31 的「cur⸱ry」
+- **THEN** 五次都被拒绝，提示是保留名
 
 #### Scenario: 只是含有保留名
 - **WHEN** 甲把笔名改为「小站长日记」，再改为「Curry的猫」
@@ -160,7 +160,7 @@
 #### Scenario: 还没有文章公开过
 - **GIVEN** 乙没有文章公开过
 - **WHEN** 乙用中文和英文界面打开资料页
-- **THEN** 依次写「笔名、主页地址和简介会在第一篇文章通过时一起公开。」与「Your pen name, page address and bio become public when your first post is approved.」，主页地址不是链接
+- **THEN** 依次写「站长通过你的第一篇文章后，笔名、主页地址和简介会一起公开。」与「Your pen name, page address and bio become public once the site owner approves your first post.」，主页地址不是链接
 
 #### Scenario: 站长的资料页
 - **WHEN** 站长打开资料页并保存新简介

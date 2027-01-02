@@ -66,6 +66,7 @@ export default function Archive(props: Props) {
         <PostCardBody
           posts={posts}
           heading="h3"
+          withDate
           page={page}
           base={`/archive?month=${month}`}
           here={here}

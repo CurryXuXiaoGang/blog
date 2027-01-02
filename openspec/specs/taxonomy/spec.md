@@ -116,7 +116,7 @@
 - **THEN** 0 项 serious 或 critical
 
 ### Requirement: 分类导航
-首页与九个分类页 MUST 有名为「分类」的导航，依次是「综合」（/）、「AI」「软件」「硬件」「具身智能」「开发工具」「项目管理」「职场」「商业」「生活」（/tags?name=该标签）、「全部标签」「归档」。当前一项 MUST 标明为当前页，且除颜色外字重也不同。1024px 以下 MUST 是一排可左右滑的按钮，打开时当前一项 MUST 在可见范围内。没有脚本时 MUST 同样可用。
+首页、排行榜与九个分类页 MUST 有名为「分类」的导航，依次是「排行榜」（/ranking，只在阅读量开关开着时有）、「综合」（/）、「AI」「软件」「硬件」「具身智能」「开发工具」「项目管理」「职场」「商业」「生活」（/tags?name=该标签）、「全部标签」「归档」。当前一项 MUST 标明为当前页，且除颜色外字重也不同。1024px 以下 MUST 是一排可左右滑的按钮，打开时当前一项 MUST 在可见范围内。没有脚本时 MUST 同样可用。
 
 #### Scenario: 点分类再后退
 - **GIVEN** 有带「硬件」的已发布文章，视口宽 1280px
@@ -129,14 +129,25 @@
 - **THEN** 「商业」整个按钮在视口内，每个按钮点击范围不小于 44×44，页面没有横向滚动条；按 Tab 能走到每一项，焦点所在的一项在视口内
 
 #### Scenario: 英文界面
+- **GIVEN** 阅读量开关开着
 - **WHEN** 英文界面打开首页
-- **THEN** 导航名为「Categories」，各项依次是「All」「AI」「Software」「Hardware」「Embodied AI」「Developer tools」「Project management」「Careers」「Business」「Life」「All tags」「Archive」，地址与中文界面相同
+- **THEN** 导航名为「Categories」，各项依次是「Most read」「All」「AI」「Software」「Hardware」「Embodied AI」「Developer tools」「Project management」「Careers」「Business」「Life」「All tags」「Archive」，地址与中文界面相同
 - **AND** 1280px 与 1024px 宽时每项文字是一行，不超出左栏
 - **AND** 文章页上的标签「软件」仍是「软件」
 
+#### Scenario: 中文界面
+- **GIVEN** 阅读量开关开着
+- **WHEN** 中文界面在 1280px 与 320px 宽打开首页
+- **THEN** 导航名为「分类」，前两项是「排行榜」「综合」；320px 时页面没有横向滚动条
+
 #### Scenario: 还没有的功能不出现
 - **WHEN** 读者打开首页与任一分类页
-- **THEN** 没有「排行榜」「最热」「喜欢」，也没有指向它们的链接
+- **THEN** 没有「喜欢」「关注」「推荐」，也没有指向它们的链接
+
+#### Scenario: 阅读量关着
+- **GIVEN** 阅读量开关关着
+- **WHEN** 读者打开首页
+- **THEN** 导航第一项是「综合」，没有「排行榜」，前面不留空位
 
 ### Requirement: 分类页
 /tags?name= 的名称与九个分类之一相同（不分大小写、全角半角与空白）时，MUST 显示与首页相同的版式：一级标题「博客」、搜索框、分类导航、以分类名为二级标题的文章列表。没有已发布文章带它时 MUST 返回 200 并显示「还没有文章」。canonical MUST 用分类的固定写法，与文章上怎么写无关。

@@ -214,6 +214,7 @@ async def test_查看提交的那一版__新文章(
             "changed": True,
             "first": True,
             "mixedScripts": False,
+            "uncommonLetters": False,
         },
         "changed": [],
     }
@@ -456,6 +457,22 @@ async def test_提示混用字母的笔名__审核详情原样给出笔名(
     profile = response.json()["profile"]
     assert (profile["name"], profile["mixedScripts"]) == (name, mixed)
     assert WRITER not in response.text
+
+
+async def test_提示少见文字的笔名__审核详情(
+    writer: httpx.AsyncClient, owner: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    lisu = "\ua4da\ua4f4\ua4e3\ua4e3\ua4ec"
+    await make_profile(db_session, "jia", lisu, user_id=WRITER)
+    submission = await _submit(writer, db_session, await _draft(db_session))
+
+    profile = (await owner.get(f"{_REVIEWS}/{submission}")).json()["profile"]
+
+    assert (profile["name"], profile["mixedScripts"], profile["uncommonLetters"]) == (
+        lisu,
+        False,
+        True,
+    )
 
 
 async def _changed(

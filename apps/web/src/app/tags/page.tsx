@@ -6,22 +6,30 @@ import { CategoryName } from '@/features/post-listing/CategoryName'
 import { CategoryTitle } from '@/features/post-listing/CategoryTitle'
 import styles from '@/features/post-listing/HomeLayout.module.css'
 import ListingLayout from '@/features/post-listing/ListingLayout'
+import { ListingTitle } from '@/features/post-listing/ListingTitle'
+import { SortTabs } from '@/features/post-listing/SortTabs'
+import { SORT_TEXT } from '@/features/post-listing/sortText'
 import SearchForm from '@/features/post-search/SearchForm'
 import { apiOptions } from '@/lib/api'
-import { listPosts, listTags, type PostPage } from '@/lib/api-client'
+import { listPosts, listTags } from '@/lib/api-client'
 import { categoryLabel } from '@/lib/category-labels'
 import { categoryOf } from '@/lib/categories'
 import { DocumentTitle } from '@/lib/i18n/DocumentTitle'
 import { translate } from '@/lib/i18n/messages'
 import { requestLang } from '@/lib/i18n/server'
 import { T } from '@/lib/i18n/T'
+import { hotRequested, sortsOf } from '@/lib/list-sort'
 import { pageDescription } from '@/lib/page-descriptions'
 import { pageMetadata, siteUrl } from '@/lib/page-metadata'
 import { pageNumber } from '@/lib/page-number'
 import { logReadFailure } from '@/lib/read-failure'
 
 type Props = {
-  searchParams: Promise<{ name?: string | string[]; page?: string | string[] }>
+  searchParams: Promise<{
+    name?: string | string[]
+    page?: string | string[]
+    sort?: string | string[]
+  }>
 }
 
 // Why cache: the title and the page both need the answers; the API is asked once per request.
@@ -32,29 +40,38 @@ const readTags = cache(async (name?: string) => {
   return data?.items
 })
 
-const readPosts = cache(async (tag: string, page: number) => {
-  const { data, response, error } = await listPosts({ ...apiOptions(), query: { tag, page } })
+const readPosts = cache(async (tag: string, page: number, hot: boolean) => {
+  const query = hot ? { tag, page, sort: 'likes' as const } : { tag, page }
+  const { data, response, error } = await listPosts({ ...apiOptions(), query })
   if (!data) logReadFailure('tags', { response, error })
-  return data
+  return { data, status: response?.status }
 })
 
 /** What the address opens, or null when it names no page. */
 async function openTags(searchParams: Props['searchParams']) {
-  const { name, page: raw } = await searchParams
+  const { name, page: raw, sort } = await searchParams
   if (name === undefined) return { index: true as const, tags: await readTags() }
   if (typeof name !== 'string' || name === '') return null
   const page = pageNumber(raw)
   if (page === null) return null
 
-  const base = `/tags?${new URLSearchParams({ name })}`
+  // A category has a page of its own whether or not any article carries it.
+  const category = categoryOf(name)
+  const hot = hotRequested(sort)
+  // Only the categories have a most liked list.
+  if (hot === null || (hot && !category)) return null
+
+  const latest = `/tags?${new URLSearchParams({ name })}`
+  const base = hot ? `${latest}&sort=hot` : latest
   const here = raw === undefined ? base : `${base}&page=${page}`
   const opened = {
     index: false as const,
+    latest,
     base,
     here,
     page,
-    // A category has a page of its own whether or not any article carries it.
-    category: categoryOf(name),
+    hot,
+    category,
     // Stays unknown when the tags cannot be read.
     spelling: undefined as string | undefined,
   }
@@ -62,25 +79,23 @@ async function openTags(searchParams: Props['searchParams']) {
   // The tags come first: an API from before tags ignores `tag` and would list every article.
   const tags = await readTags(name)
   if (!tags) return opened
-  const { category } = opened
-  if (tags.length === 0) {
-    if (!category || page > 1) return null
-    const posts: PostPage = { items: [], total: 0, page: 1, pageSize: 10 }
-    return { ...opened, posts }
-  }
-  const posts = await readPosts(name, page)
+  if (tags.length === 0 && !category) return null
+  const { data: posts, status } = await readPosts(name, page, hot)
+  // Likes switched off, or an API from before the orders: the latest list is not the hot one.
+  if (hot && (status === 404 || (posts && !sortsOf(posts).includes('likes')))) return null
   if (posts) {
     // No articles at all: the last one was taken down between the two reads.
     if (posts.total === 0 && !category) return null
     const pages = Math.max(1, Math.ceil(posts.total / posts.pageSize))
     if (page > pages) return null
   }
-  return { ...opened, spelling: tags[0]!.name, posts }
+  return { ...opened, spelling: tags[0]?.name, posts }
 }
 
 /** The address of a tag or category as it is to be indexed. */
-function canonical(name: string, page: number): string {
+function canonical(name: string, page: number, hot = false): string {
   const query = new URLSearchParams({ name })
+  if (hot) query.set('sort', 'hot')
   if (page > 1) query.set('page', String(page))
   return `${siteUrl()}/tags?${query}`
 }
@@ -98,13 +113,14 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     const url = `${siteUrl()}/tags`
     return pageMetadata({ title, ogTitle: translate(lang, 'tags'), description, url, lang })
   }
-  const { category, page } = opened
+  const { category, page, hot } = opened
   if (category) {
     const label = categoryLabel(lang, category)
-    const title = `${label} · curryxu`
+    const ogTitle = hot ? `${label} · ${SORT_TEXT[lang].hot}` : label
+    const title = `${ogTitle} · curryxu`
     if (!('posts' in opened) || !opened.posts) return { title, description }
-    const url = canonical(category, page)
-    return pageMetadata({ title, ogTitle: label, description, url, lang })
+    const url = canonical(category, page, hot)
+    return pageMetadata({ title, ogTitle, description, url, lang })
   }
   // Without the tags neither the spelling nor the posts are known.
   if (!('posts' in opened) || opened.spelling === undefined)
@@ -136,15 +152,26 @@ export default async function TagsPage({ searchParams }: Props) {
   }
   const { category, spelling } = opened
   if (category) {
-    const { page, base, here } = opened
+    const { page, hot, latest, base, here } = opened
     const posts = 'posts' in opened ? opened.posts : undefined
+    // "Latest" alone is no choice, so there are tabs only with likes on.
+    const tabs = sortsOf(posts).includes('likes') ? <SortTabs base={latest} hot={hot} /> : undefined
+    const hotTitle = (lang: 'zh' | 'en') =>
+      `${categoryLabel(lang, category)} · ${SORT_TEXT[lang].hot} · curryxu`
     return (
       <>
-        <CategoryTitle category={category} />
+        {hot ? (
+          <ListingTitle titles={{ zh: hotTitle('zh'), en: hotTitle('en') }} />
+        ) : (
+          <CategoryTitle category={category} />
+        )}
         <ListingLayout
           current={category}
+          ranking={sortsOf(posts).includes('views')}
           search={<SearchForm />}
           heading={<CategoryName category={category} />}
+          tabs={tabs}
+          quietHeading={tabs !== undefined}
         >
           {posts?.total === 0 ? (
             <div className={styles.notice}>

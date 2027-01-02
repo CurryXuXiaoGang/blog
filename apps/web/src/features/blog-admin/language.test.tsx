@@ -75,6 +75,7 @@ const profile = (over: Partial<ReviewedProfile> = {}): ReviewedProfile => ({
   changed: true,
   first: true,
   mixedScripts: false,
+  uncommonLetters: false,
   ...over,
 })
 const detail = (over: Partial<ReviewDetail> = {}): ReviewDetail => ({
@@ -256,6 +257,16 @@ describe.each(LANGS)('后台的中英文界面（%s）', (language) => {
     await show('review')
     says('profileMissing')
     noOtherLanguage()
+
+    api.review.mockResolvedValue(ok(detail({ profile: profile({ uncommonLetters: true }) })))
+    await show('review')
+    says('uncommonLetters')
+    noOtherLanguage()
+
+    api.review.mockResolvedValue(ok({ ...detail(), profile: undefined }))
+    await show('review')
+    says('siteUpdating')
+    noOtherLanguage()
   })
 
   it('审核页：没读到、排版中、排版失败', async () => {
@@ -411,6 +422,11 @@ describe.each(LANGS)('后台的中英文界面（%s）', (language) => {
 })
 
 describe('字表', () => {
+  it('英文里写文章的人一律叫 author', () => {
+    const said = Object.keys(zh).map((key) => adminText('en', key as AdminKey))
+    expect(said.filter((text) => /\bwriters?\b/i.test(text))).toEqual([])
+  })
+
   it.each(LANGS)('每一句都在页面上见过（%s）', (language) => {
     expect(Object.keys(zh).filter((key) => !seen[language].has(key as AdminKey))).toEqual([])
   })

@@ -72,6 +72,40 @@ describe('分类导航', () => {
     expect(links('Categories').map((link) => link.getAttribute('href'))).toEqual(HREFS)
   })
 
+  it('中文界面：阅读量开着时第一项是「排行榜」，排在「综合」之前', () => {
+    inLang('zh', <CategoryNav current={null} ranking />)
+    expect(links('分类').map((link) => link.textContent)).toEqual([
+      '排行榜',
+      '综合',
+      ...CATEGORIES,
+      '全部标签',
+      '归档',
+    ])
+    expect(links('分类').map((link) => link.getAttribute('href'))).toEqual(['/ranking', ...HREFS])
+    expect(currentOnes()).toEqual(['综合'])
+    const icon = links('分类')[0]!.querySelector('svg')
+    expect(icon).toHaveAttribute('aria-hidden', 'true')
+  })
+
+  it('英文界面：阅读量开着时第一项是「Most read」', () => {
+    inLang('en', <CategoryNav current={null} ranking />)
+    const [first, second] = links('Categories')
+    expect(first).toHaveTextContent(/^Most read$/)
+    expect(first).toHaveAttribute('href', '/ranking')
+    expect(second).toHaveTextContent(/^All$/)
+  })
+
+  it('中文界面：在排行榜上只有「排行榜」标为当前页', () => {
+    inLang('zh', <CategoryNav current="ranking" ranking />)
+    expect(currentOnes()).toEqual(['排行榜'])
+  })
+
+  it('阅读量关着：第一项是「综合」，没有「排行榜」', () => {
+    inLang('zh', <CategoryNav current={null} />)
+    expect(links('分类')[0]).toHaveTextContent(/^综合$/)
+    expect(screen.queryByRole('link', { name: '排行榜' })).not.toBeInTheDocument()
+  })
+
   it('英文界面：分类页标题里的名字是英文', () => {
     inLang('en', <CategoryName category="软件" />)
     expect(screen.getByText('Software')).toBeInTheDocument()
@@ -96,7 +130,7 @@ describe('分类导航', () => {
 
   it('还没有的功能不出现', () => {
     const { container } = inLang('zh', <CategoryNav current={null} />)
-    expect(container).not.toHaveTextContent(/排行榜|最热|喜欢/)
+    expect(container).not.toHaveTextContent(/最热|喜欢/)
   })
 
   it('手机上当前项看得见：一排放不下时滚到当前项，不带动整页', () => {

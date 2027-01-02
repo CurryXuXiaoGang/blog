@@ -118,7 +118,9 @@ def _name_error(name: str, *, by_owner: bool) -> FieldError | None:
         message = f"笔名要 1 到 {_LONGEST_NAME} 个字符"
         return FieldError(field="name", code="name_length", message=message)
     reserved = name.casefold() in _NOT_FOR_THE_OWNER
-    if reserved or (not by_owner and names.is_reserved(name)):
+    # what passes for a whole signature of the feed is kept from everyone as the signature is
+    feed = any(names.alike(name, signed) for signed in (FEED_FORMER_AUTHOR, FEED_UNSIGNED))
+    if reserved or feed or (not by_owner and names.is_reserved(name)):
         message = "这个笔名是保留名，不能使用"
         return FieldError(field="name", code="name_reserved", message=message)
     return None
@@ -394,15 +396,18 @@ async def profile_to_publish(session: AsyncSession, user_id: str) -> ReviewedPro
     first = not await repositories.has_been_published(session, user_id)
     name, bio = _to_publish(profile)
     changed = first or (name, bio) != (profile.name, profile.bio)
+    # with every post offline readers see neither the name nor the bio, though they once did
+    is_public = await repositories.find_author(session, profile.handle) is not None
     return ReviewedProfile(
         handle=profile.handle,
         name=name,
         bio=bio,
-        current=ProfileText(name=profile.name, bio=profile.bio) if changed and not first else None,
+        current=ProfileText(name=profile.name, bio=profile.bio) if changed and is_public else None,
         seen=seen_of(profile.handle, name, bio),
         changed=changed,
         first=first,
         mixed_scripts=names.mixes_scripts(name),
+        uncommon_letters=names.has_uncommon_letters(name),
     )
 
 

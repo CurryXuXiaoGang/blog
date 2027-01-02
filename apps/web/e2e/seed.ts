@@ -47,14 +47,29 @@ export function compose(args: string[], input?: string, env?: Record<string, str
   )
 }
 
+const recreateApi = (env?: Record<string, string>) =>
+  compose(['up', '-d', '--no-deps', '--wait', 'api'], undefined, env)
+
+/**
+ * Recreates the api container alone, with the three switches as given. scripts/e2e.sh turns all
+ * of them on; `restoreSwitches` goes back to that, and belongs in a `finally`.
+ */
+export function setSwitches(on: { profiles: boolean; views: boolean; reactions: boolean }): void {
+  recreateApi({
+    AUTHOR_PROFILES_ENABLED: String(on.profiles),
+    VIEW_COUNT_ENABLED: String(on.views),
+    REACTIONS_ENABLED: String(on.reactions),
+  })
+}
+
+export const restoreSwitches = (): void => recreateApi()
+
 /**
  * Switches open writing on or off, which takes a new api container; the suite runs with it off, as
  * the site does. Whoever switches it on switches it off again (add-open-writing design D23).
  */
 export function openWriting(on: boolean): void {
-  compose(['up', '-d', '--wait', '--no-deps', 'api'], undefined, {
-    OPEN_WRITING_ENABLED: on ? 'true' : '',
-  })
+  recreateApi({ OPEN_WRITING_ENABLED: on ? 'true' : '' })
 }
 
 /** SQL goes through stdin, where psql expands :'name' into a quoted literal. */
@@ -128,12 +143,25 @@ export function unpublish(slug: string): void {
   )
 }
 
-/** Sets the view count of a seeded post. */
+/** Sets the view count of a seeded post; an unknown slug fails, as post_id cannot be null. */
 export function setViews(slug: string, views: number): void {
   psql(
     `INSERT INTO post_view_counts (post_id, views)
-     SELECT post_id, :'views'::bigint FROM post_slugs WHERE slug = :'slug';`,
+     VALUES ((SELECT post_id FROM post_slugs WHERE slug = :'slug'), :'views'::bigint);`,
     { slug, views: String(views) },
+  )
+}
+
+/**
+ * Gives a seeded post `count` likes, each from an account that exists nowhere else; an unknown
+ * slug fails, as post_id cannot be null.
+ */
+export function seedLikes(slug: string, count: number): void {
+  psql(
+    `INSERT INTO post_likes (post_id, user_id)
+     SELECT (SELECT post_id FROM post_slugs WHERE slug = :'slug'), 'e2e-liker-' || n
+     FROM generate_series(1, :'count'::int) AS n;`,
+    { slug, count: String(count) },
   )
 }
 

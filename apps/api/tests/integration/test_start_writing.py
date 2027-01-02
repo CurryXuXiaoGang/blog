@@ -518,7 +518,7 @@ async def test_开始写作__主页地址与退出同时发生时不重新分出
     client: httpx.AsyncClient, app: FastAPI, db_session: AsyncSession
 ) -> None:
     await seed_writer(db_session)
-    # seen by readers, or the address would simply be free again
+    # only an address readers have seen is kept from others (update-author-data-for-review)
     await make_post(db_session, "mine", published_at=_NOW, user_id=WRITER)
     waiting = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
 

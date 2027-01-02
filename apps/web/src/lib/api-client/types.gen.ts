@@ -948,6 +948,10 @@ export type PendingProfile = {
      * Seen
      */
     seen: string;
+    /**
+     * Uncommonletters
+     */
+    uncommonLetters: boolean;
 };
 
 /**
@@ -1103,36 +1107,9 @@ export type PostLink = {
 };
 
 /**
- * PostPage
+ * PostListItem
  */
-export type PostPage = {
-    /**
-     * Items
-     */
-    items: Array<PostSummary>;
-    /**
-     * Page
-     */
-    page: number;
-    /**
-     * Pagesize
-     */
-    pageSize: number;
-    /**
-     * Total
-     */
-    total: number;
-};
-
-/**
- * PostStatus
- */
-export type PostStatus = 'draft' | 'published' | 'unpublished';
-
-/**
- * PostSummary
- */
-export type PostSummary = {
+export type PostListItem = {
     author: Byline | null;
     /**
      * Coverimageurl
@@ -1142,6 +1119,10 @@ export type PostSummary = {
      * Language
      */
     language: 'zh' | 'en';
+    /**
+     * Likes
+     */
+    likes: number | null;
     /**
      * Publishedat
      */
@@ -1159,6 +1140,10 @@ export type PostSummary = {
      */
     summary: string;
     /**
+     * Tags
+     */
+    tags: Array<string>;
+    /**
      * Title
      */
     title: string;
@@ -1170,7 +1155,42 @@ export type PostSummary = {
      * Url
      */
     url: string;
+    /**
+     * Views
+     */
+    views: number | null;
 };
+
+/**
+ * PostPage
+ */
+export type PostPage = {
+    /**
+     * Items
+     */
+    items: Array<PostListItem>;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pagesize
+     */
+    pageSize: number;
+    /**
+     * Sorts
+     */
+    sorts: Array<'latest' | 'likes' | 'views'>;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
+ * PostStatus
+ */
+export type PostStatus = 'draft' | 'published' | 'unpublished';
 
 /**
  * ProblemDetails
@@ -1562,6 +1582,10 @@ export type ReviewedProfile = {
      * Seen
      */
     seen: string;
+    /**
+     * Uncommonletters
+     */
+    uncommonLetters: boolean;
 };
 
 /**
@@ -4571,6 +4595,10 @@ export type ListPostsData = {
          * Author
          */
         author?: string | null;
+        /**
+         * Sort
+         */
+        sort?: 'latest' | 'likes' | 'views';
     };
     url: '/api/v1/posts';
 };
@@ -4580,6 +4608,10 @@ export type ListPostsErrors = {
      * Bad Request
      */
     400: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
 };
 
 export type ListPostsError = ListPostsErrors[keyof ListPostsErrors];

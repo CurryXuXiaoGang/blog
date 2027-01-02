@@ -26,6 +26,9 @@ function post(slug: string, title: string, language: 'zh' | 'en' = 'zh') {
     publishedAt: '2026-12-26T17:00:00Z',
     updatedAt: '2026-12-26T17:00:00Z',
     readingMinutes: 6,
+    tags: [] as string[],
+    views: null as number | null,
+    likes: null as number | null,
     author: null as { name: string; handle: string | null; departed: boolean } | null,
     language,
   }
@@ -115,7 +118,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('首页最新文章列表', () => {
-  it('首页最新文章列表 / 按发布时间倒序：每项有标题链接、摘要、日期与阅读时长', async () => {
+  it('首页最新文章列表 / 按发布时间倒序：每项有标题链接与摘要', async () => {
     givenPosts([post('newer', '较新的一篇'), post('older', '较早的一篇')])
     const { container } = await renderHome()
 
@@ -127,8 +130,8 @@ describe('首页最新文章列表', () => {
     expect(links[0]).toHaveTextContent('较新的一篇')
     expect(links[0]).toHaveAttribute('href', '/posts/newer/')
     expect(items[0]).toHaveTextContent('较新的一篇的摘要')
-    expect(items[0]).toHaveTextContent('2026-12-27')
-    expect(items[0]).toHaveTextContent('约 6 分钟读完')
+    expect(items[0]!.querySelector('time')).toBeNull()
+    expect(items[0]).not.toHaveTextContent('分钟读完')
     expect(items[1]).toHaveTextContent('较早的一篇')
   })
 
@@ -143,20 +146,113 @@ describe('首页最新文章列表', () => {
     const byline = within(item).getByRole('link', { name: '林一' })
     expect(byline).toHaveAttribute('href', '/authors/linyi/')
     expect(byline).not.toHaveAttribute('lang')
-    expect(byline.parentElement).toHaveTextContent('林一 · 2026-12-27 · 6 min read')
+    expect(byline.parentElement).not.toHaveTextContent(/2026-12-27|min read/)
   })
 
   it.each([
     ['开关关闭或账号没有资料', null],
     ['旧接口的回应没有 author', undefined],
-  ])('首页最新文章列表 / 没有资料的归属：%s时元信息行与原来一样', async (_, author) => {
+  ])('首页最新文章列表 / 没有资料的归属：%s时只有标题链接', async (_, author) => {
     givenPosts([{ ...post('a', '甲'), author: author as null }])
     const { container } = await renderHome()
 
     const item = listCard(container).getByRole('listitem')
     expect(within(item).getAllByRole('link')).toHaveLength(1)
-    expect(within(item).getByText('2026-12-27').parentElement!.textContent).toBe(
-      '2026-12-27 · 约 6 分钟读完',
+    expect(item.querySelector('time')).toBeNull()
+    expect(item.querySelector('p')!.nextElementSibling).toBeNull()
+  })
+})
+
+describe('列表每项的内容', () => {
+  const curry = { name: 'curry', handle: 'curry', departed: false }
+  const tagHref = (name: string) => `/tags?${new URLSearchParams({ name })}`
+
+  /** What follows the summary of each item; null when nothing does. */
+  const rows = (container: HTMLElement) =>
+    listCard(container)
+      .getAllByRole('listitem')
+      .map((item) => item.querySelector('p')!.nextElementSibling)
+
+  it('列表每项的内容 / 都开着：署名、两个数字，标签链接依作者顺序', async () => {
+    givenPosts([
+      { ...post('a', '甲', 'en'), author: curry, views: 1204, likes: 46, tags: ['软件', '树莓派'] },
+    ])
+    const { container } = await renderHome()
+
+    const item = listCard(container).getByRole('listitem')
+    expect(within(item).getByRole('link', { name: 'curry' })).toHaveAttribute(
+      'href',
+      '/authors/curry/',
+    )
+    expect(within(item).getByText('1.2k')).toBeInTheDocument()
+    expect(within(item).getByText('46')).toBeInTheDocument()
+    expect(within(item).getByText('阅读 1,204')).toBeInTheDocument()
+    expect(within(item).getByText('点赞 46')).toBeInTheDocument()
+    const links = within(item).getAllByRole('link').slice(2)
+    expect(links.map((link) => link.textContent)).toEqual(['软件', '树莓派'])
+    for (const link of links) {
+      expect(link).toHaveAttribute('href', tagHref(link.textContent!))
+      expect(link).toHaveAttribute('lang', 'zh-CN')
+    }
+    expect(item.querySelector('time')).toBeNull()
+    expect(item).not.toHaveTextContent('分钟读完')
+    // Spacing separates the items of the row, and the tags are not a list inside the list.
+    expect(item).not.toHaveTextContent('·')
+    expect(within(item).queryByRole('list')).toBeNull()
+    expect(listCard(container).getAllByRole('listitem')).toHaveLength(1)
+  })
+
+  it('列表每项的内容 / 都关着：有标签的只有标签，没标签的摘要后什么都没有', async () => {
+    givenPosts([{ ...post('a', '甲'), tags: ['软件'] }, post('b', '乙')])
+    const { container } = await renderHome()
+
+    const [tagged, bare] = rows(container)
+    expect(tagged!.textContent).toBe('软件')
+    expect(tagged!.children).toHaveLength(1)
+    expect(bare).toBeNull()
+    expect(listCard(container).queryByText('0')).toBeNull()
+    expect(container.querySelector('section svg')).toBeNull()
+  })
+
+  it('列表每项的内容 / 只开作者资料：有署名，没有数字、图标和空位', async () => {
+    givenPosts([
+      { ...post('a', '甲'), author: curry, tags: ['软件'] },
+      { ...post('b', '乙'), author: curry },
+    ])
+    const { container } = await renderHome()
+
+    const [tagged, bare] = rows(container)
+    // The byline and, where there are some, the tags: no box is left for a number.
+    expect([...tagged!.children].map((child) => child.textContent)).toEqual(['curry', '软件'])
+    expect([...bare!.children].map((child) => child.textContent)).toEqual(['curry'])
+    expect(listCard(container).queryByText('0')).toBeNull()
+    expect(container.querySelector('section svg')).toBeNull()
+  })
+
+  it('列表每项的内容 / 真的是 0：显示两个 0', async () => {
+    givenPosts([{ ...post('a', '甲'), views: 0, likes: 0 }])
+    const { container } = await renderHome()
+
+    expect(listCard(container).getAllByText('0')).toHaveLength(2)
+  })
+
+  it('列表每项的内容 / 旧接口的回应没有标签和数字：照常渲染，什么数字都没有', async () => {
+    const old = { ...post('a', '甲'), tags: undefined, views: undefined, likes: undefined }
+    givenPosts([old as never])
+    const { container } = await renderHome()
+
+    expect(listCard(container).getByRole('link', { name: '甲' })).toBeInTheDocument()
+    expect(rows(container)).toEqual([null])
+    expect(container.querySelector('section svg')).toBeNull()
+  })
+
+  it('列表每项的内容 / 带符号的标签名写进地址时转义', async () => {
+    givenPosts([{ ...post('a', '甲'), tags: ['C# & .NET'] }])
+    await renderHome()
+
+    expect(screen.getByRole('link', { name: 'C# & .NET' })).toHaveAttribute(
+      'href',
+      '/tags?name=C%23+%26+.NET',
     )
   })
 })
@@ -173,7 +269,7 @@ describe('匿名文章的署名', () => {
     const { container } = render(<LanguageProvider initialLang={lang}>{home}</LanguageProvider>)
 
     const byline = listCard(container).getByText(name, { exact: false })
-    expect(byline.textContent!.startsWith(`${name} · 2026-12-27`)).toBe(true)
+    expect(byline.textContent).toBe(name)
     expect(container.querySelector('a[href^="/authors/null"]')).toBeNull()
     expect(listCard(container).queryByRole('link', { name })).toBeNull()
   })
@@ -203,13 +299,14 @@ describe('英文界面的首页', () => {
     (await generateMetadata({ searchParams: Promise.resolve(page ? { page } : {}) })).title
 
   it('英文界面的文字 / 首页：标题、列表、分页与标签标题，没有介绍', async () => {
-    givenPosts([{ ...post('a', '甲'), readingMinutes: 1 }], 11)
+    givenPosts([{ ...post('a', '甲'), views: 1204, likes: 46 }], 11)
     const { container } = await renderEnglish()
 
     expect(screen.getByRole('heading', { level: 1, name: 'Blog' })).toBeInTheDocument()
     expect(screen.queryByText(INTRO)).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 2, name: 'Latest posts' })).toBeInTheDocument()
-    expect(listCard(container).getByRole('listitem')).toHaveTextContent('2026-12-27 · 1 min read')
+    expect(listCard(container).getByText('1,204 views')).toBeInTheDocument()
+    expect(listCard(container).getByText('46 likes')).toBeInTheDocument()
     const pager = within(screen.getByRole('navigation', { name: 'Pagination' }))
     expect(pager.getByText('Page 1')).toBeInTheDocument()
     expect(pager.getByRole('link', { name: 'Next' })).toBeInTheDocument()
@@ -296,6 +393,33 @@ describe('分类导航', () => {
     await renderHome()
 
     expect(screen.queryByText(/排行榜|最热|喜欢/)).not.toBeInTheDocument()
+  })
+
+  const rankingLink = () =>
+    within(screen.getByRole('navigation', { name: '分类' })).queryByRole('link', {
+      name: '排行榜',
+    })
+
+  it('分类导航 / 中文界面：阅读量开着时有「排行榜」', async () => {
+    givenSorted([post('a', '甲')], ['latest', 'views'])
+    await openAt({})
+
+    expect(rankingLink()).toHaveAttribute('href', '/ranking')
+  })
+
+  it.each([
+    [
+      '接口不提供 views',
+      { data: { items: [], page: 1, pageSize: 10, total: 0, sorts: ['latest'] } },
+    ],
+    ['旧接口没有 sorts', { data: { items: [], page: 1, pageSize: 10, total: 0 } }],
+    ['列表读不到', { error: new TypeError('fetch failed') }],
+  ])('分类导航 / 阅读量关着：%s时没有「排行榜」', async (_, answer) => {
+    listPostsMock.mockResolvedValue(answer as never)
+    captureLog()
+    await openAt({})
+
+    expect(rankingLink()).not.toBeInTheDocument()
   })
 })
 
@@ -605,4 +729,197 @@ describe('首页的写文章入口', () => {
       expectOneWarning(logged, { page: 'home', reason })
     },
   )
+})
+
+const ON = ['latest', 'likes', 'views']
+
+function givenSorted(
+  items: ReturnType<typeof post>[],
+  sorts: string[] | undefined,
+  total = items.length,
+  page = 1,
+) {
+  listPostsMock.mockResolvedValue({ data: { items, page, pageSize: 10, total, sorts } } as never)
+}
+
+type Query = { page?: string; sort?: string | string[] }
+
+const openAt = async (searchParams: Query) =>
+  render(await HomePage({ searchParams: Promise.resolve(searchParams) }))
+
+const metadataAt = (searchParams: Query) =>
+  generateMetadata({ searchParams: Promise.resolve(searchParams) })
+
+async function englishAt(searchParams: Query) {
+  const home = await HomePage({ searchParams: Promise.resolve(searchParams) })
+  return render(
+    <LanguageProvider initialLang="en">
+      <SwitchTo lang="zh" />
+      {home}
+    </LanguageProvider>,
+  )
+}
+
+const tabs = (name = '排序') =>
+  within(screen.getByRole('navigation', { name }))
+    .getAllByRole('link')
+    .map((link) => [link.textContent, link.getAttribute('href'), link.getAttribute('aria-current')])
+
+const notFound = { digest: expect.stringContaining('404') }
+// The class of the CSS module that leaves a heading to screen readers only.
+const SR_ONLY = /srOnly/
+
+describe('最新与最热页签', () => {
+  beforeEach(() => vi.stubEnv('PUBLIC_SITE_URL', undefined))
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('最新与最热页签 / 关着：没有页签，二级标题「最新文章」可见', async () => {
+    givenSorted([post('a', '甲')], ['latest'])
+    await openAt({})
+
+    expect(screen.queryByRole('navigation', { name: '排序' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '最热' })).not.toBeInTheDocument()
+    const heading = screen.getByRole('heading', { level: 2, name: '最新文章' })
+    expect(heading.className).not.toMatch(SR_ONLY)
+  })
+
+  it.each([
+    ['接口回 404', { error: { status: 404 }, response: new Response(null, { status: 404 }) }],
+    ['旧接口没有 sorts', { data: { items: [], page: 1, pageSize: 10, total: 0 } }],
+    [
+      '接口只提供 latest',
+      { data: { items: [], page: 1, pageSize: 10, total: 0, sorts: ['latest'] } },
+    ],
+  ])('最新与最热页签 / 关着：/?sort=hot 在%s时是 404', async (_, answer) => {
+    listPostsMock.mockResolvedValue(answer as never)
+    const logged = captureLog()
+
+    await expect(openAt({ sort: 'hot' })).rejects.toMatchObject(notFound)
+    expect(await metadataAt({ sort: 'hot' })).toEqual({})
+    expect(logged).toEqual([])
+  })
+
+  it.each([
+    [{ sort: 'hot' }, 'https://blog.curryxu.com/?sort=hot'],
+    [{ sort: 'hot', page: '1' }, 'https://blog.curryxu.com/?sort=hot'],
+    [{ sort: 'hot', page: '2' }, 'https://blog.curryxu.com/?sort=hot&page=2'],
+  ])('最新与最热页签 / 每份列表一个地址：%j 的 canonical', async (query, canonical) => {
+    givenSorted([post('a', '甲')], ON, 11)
+    const result = await metadataAt(query)
+
+    expect(result.alternates?.canonical).toBe(canonical)
+    expect(result.openGraph?.url).toBe(canonical)
+    expect(result.robots).toBeUndefined()
+  })
+
+  it.each(['latest', 'x', '', ['hot', 'hot']])(
+    '最新与最热页签 / 每份列表一个地址：sort=%j 是 404，不问接口',
+    async (sort) => {
+      givenSorted([post('a', '甲')], ON)
+
+      await expect(openAt({ sort })).rejects.toMatchObject(notFound)
+      expect((await metadataAt({ sort })).alternates).toBeUndefined()
+      expect(listPostsMock).not.toHaveBeenCalled()
+    },
+  )
+
+  it('最新与最热页签 / 每份列表一个地址：最热按点赞数问接口', async () => {
+    givenSorted([post('k', '甲')], ON, 11, 2)
+    await openAt({ sort: 'hot', page: '2' })
+
+    expect(listPostsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ query: { page: 2, sort: 'likes' } }),
+    )
+  })
+
+  it.each([
+    [{}, ['page', null], '/?page=2'],
+    [{ sort: 'hot' }, [null, 'page'], '/?sort=hot&page=2'],
+  ] as const)(
+    '最新与最热页签：首页 %j 的页签、当前项与翻页',
+    async (query, [latest, hot], next) => {
+      givenSorted([post('a', '甲')], ON, 11)
+      const { container } = await openAt(query)
+
+      expect(tabs()).toEqual([
+        ['最新', '/', latest],
+        ['最热', '/?sort=hot', hot],
+      ])
+      const name = latest ? '最新文章' : '最热文章'
+      expect(screen.getByRole('heading', { level: 2, name }).className).toMatch(SR_ONLY)
+      expect(screen.getByRole('link', { name: '下一页' })).toHaveAttribute('href', next)
+      // The tabs are no list items: the list of posts stays the only list of the card.
+      expect(listCard(container).getAllByRole('listitem')).toHaveLength(1)
+    },
+  )
+
+  it('最新与最热页签：首页没有文章时页签照旧', async () => {
+    givenSorted([], ON, 0)
+    await openAt({ sort: 'hot' })
+
+    expect(tabs()).toHaveLength(2)
+    expect(screen.getByText('还没有文章')).toBeInTheDocument()
+  })
+
+  it('首页分页 / 超出范围：最热超出末页是 404', async () => {
+    givenSorted([], ON, 11, 99)
+
+    await expect(openAt({ sort: 'hot', page: '99' })).rejects.toMatchObject(notFound)
+  })
+
+  it.each([
+    ['500', { error: { detail: 'x' }, response: new Response(null, { status: 500 }) }],
+    ['无响应', { error: new TypeError('fetch failed') }],
+  ])('空状态与读取失败 / 最热读取失败（%s）：200、没有页签、重试带当前地址', async (_, answer) => {
+    listPostsMock.mockResolvedValue(answer as never)
+    captureLog()
+    await openAt({ sort: 'hot', page: '2' })
+
+    expect(screen.queryByRole('navigation', { name: '排序' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '重试' })).toHaveAttribute('href', '/?sort=hot&page=2')
+    expect(screen.getByRole('heading', { level: 2, name: '最热文章' }).className).toMatch(SR_ONLY)
+    const result = await metadataAt({ sort: 'hot', page: '2' })
+    expect(result.alternates).toBeUndefined()
+    expect(result.openGraph).toBeUndefined()
+    expect(result.title).toBe('最热 · curryxu')
+  })
+
+  it.each([
+    ['zh-CN', '最热 · curryxu', '最热'],
+    ['en-US', 'Most liked · curryxu', 'Most liked'],
+  ])(
+    '排行榜与最热的元信息 / 规范地址与分享字段、英文的说明与分享标题：首页最热 %s',
+    async (lang, title, ogTitle) => {
+      givenRequest(lang)
+      givenSorted([post('a', '甲')], ON, 11)
+      const latest = await metadataAt({})
+      const hot = await metadataAt({ sort: 'hot' })
+
+      expect(hot.title).toBe(title)
+      expect(hot.openGraph?.title).toBe(ogTitle)
+      expect(hot.description).toBe(latest.description)
+      expect(hot.openGraph?.description).toBe(latest.description)
+      expect(hot.openGraph).toMatchObject({
+        images: [{ url: 'https://blog.curryxu.com/og-default.png' }],
+      })
+    },
+  )
+
+  it('最新与最热页签 / 英文界面与标签标题：换语言时页签、标题与标签标题一起换', async () => {
+    givenSorted([post('a', '甲')], ON)
+    await englishAt({ sort: 'hot' })
+
+    expect(tabs('Sort')).toEqual([
+      ['Latest', '/', null],
+      ['Most liked', '/?sort=hot', 'page'],
+    ])
+    expect(screen.getByRole('heading', { level: 2, name: 'Most liked posts' })).toBeInTheDocument()
+    expect(document.title).toBe('Most liked · curryxu')
+
+    fireEvent.click(screen.getByRole('button', { name: 'to zh' }))
+
+    expect(tabs().map(([text]) => text)).toEqual(['最新', '最热'])
+    expect(screen.getByRole('heading', { level: 2, name: '最热文章' })).toBeInTheDocument()
+    expect(document.title).toBe('最热 · curryxu')
+  })
 })

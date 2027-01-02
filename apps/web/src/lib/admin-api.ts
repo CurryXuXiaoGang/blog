@@ -140,6 +140,9 @@ export type PostInputFields = Omit<PostFields, Later> & Partial<Pick<PostFields,
 /** What an answer from an older API lacks, it does not say: that is not the same as blank. */
 export type AdminPost = Omit<ApiPost, Later | 'review'> & Partial<Pick<ApiPost, Later | 'review'>>
 
+/** The same of a submission: an API from before profiles were approved says nothing of them. */
+export type SubmittedPost = Omit<ReviewDetail, 'profile'> & Partial<Pick<ReviewDetail, 'profile'>>
+
 /** What the generated client resolves to; without a response the request got no answer. */
 type Outcome<T> = { data?: T; error?: unknown; response?: Response }
 
@@ -323,7 +326,7 @@ export function createAdminApi(authUrl: string) {
     reviews: (page: number) =>
       call<PendingReviewPage>(() => listReviews({ ...options(), query: { page, page_size: 10 } })),
     review: (id: string) =>
-      call<ReviewDetail>(() => getReview({ ...options(), path: { submission_id: id } })),
+      call<SubmittedPost>(() => getReview({ ...options(), path: { submission_id: id } })),
     // A decision waits up to 5 seconds for each lock: longer than the other calls.
     /** `profileSeen` is `profile.seen` of what the site owner read: nothing else is approved. */
     approve: (id: string, profileSeen: string) =>
