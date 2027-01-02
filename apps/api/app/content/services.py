@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.content import repositories
 from app.content.authors.models import AuthorProfile
 from app.content.authors.service import HANDLE
+from app.content.media import service as media
 from app.content.models import Language, Post
 from app.content.schemas import (
     Byline,
@@ -83,13 +84,19 @@ def _byline(post: Post, profile: AuthorProfile | None, *, with_authors: bool) ->
     return Byline(name=profile.name, handle=profile.handle, departed=False)
 
 
-def _summary(post: Post, slug: str, author: Byline | None, public_site_url: str) -> PostSummary:
+def _summary(
+    post: Post,
+    slug: str,
+    author: Byline | None,
+    public_site_url: str,
+    cover_image_url: str | None = None,
+) -> PostSummary:
     assert post.published_at  # the published_at_set constraint covers published posts
     return PostSummary(
         slug=slug,
         title=post.title,
         summary=post.summary,
-        cover_image_url=None,
+        cover_image_url=cover_image_url,
         url=public_url(public_site_url, slug),
         published_at=post.published_at.astimezone(UTC),
         updated_at=post.updated_at.astimezone(UTC),
@@ -156,6 +163,11 @@ async def list_posts(
         if offset < total
         else []
     )
+    covers = await media.cover_urls(
+        session,
+        [(row.Post.user_id, row.Post.body_markdown) for row in rows],
+        public_site_url=public_site_url,
+    )
     return PostPage(
         items=[
             PostListItem(
@@ -164,12 +176,13 @@ async def list_posts(
                     row.slug,
                     _byline(row.Post, row.AuthorProfile, with_authors=with_authors),
                     public_site_url,
+                    cover,
                 ).model_dump(),
                 tags=row.Post.tags,
                 views=row.views,
                 likes=row.likes,
             )
-            for row in rows
+            for row, cover in zip(rows, covers, strict=True)
         ],
         page=page,
         page_size=page_size,
