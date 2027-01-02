@@ -256,9 +256,14 @@ export function seedWriter(userId: string): void {
   psql(`INSERT INTO authors (user_id) VALUES (:'userId');`, { userId })
 }
 
-/** Takes every invited writer off the list, with the addresses kept for those who have left. */
+/** Stops an account's writing, as the site owner would. */
+export function stopWriter(userId: string): void {
+  psql(`INSERT INTO writing_stops (user_id, stopped_at) VALUES (:'userId', now());`, { userId })
+}
+
+/** Takes every invited writer off the list, with the stops and the addresses of those who left. */
 export function clearWriters(): void {
-  psql('DELETE FROM authors; TRUNCATE retired_handles;')
+  psql('DELETE FROM authors; TRUNCATE retired_handles, writing_stops;')
 }
 
 /** Points an image's row at an object that is not there: reading it fails. */
