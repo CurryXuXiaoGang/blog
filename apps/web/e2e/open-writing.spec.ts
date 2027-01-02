@@ -412,6 +412,15 @@ test.describe('开放写作开着', () => {
     test(`开放后不说博客是某一个人的（${lang}）`, async ({ context, page }) => {
       await context.addCookies([{ name: 'blog_lang', value: lang, url: SITE }])
       seedAuthor({ userId: 'e2e-lin', handle: 'linyi', name: '林一' })
+      // an author's page opens only once a post of theirs is public
+      seedPosts([
+        {
+          slug: 'lin-1',
+          title: '示例：一篇已公开的文章',
+          publishedAt: '2026-12-20T04:00:00Z',
+          userId: 'e2e-lin',
+        },
+      ])
       for (const path of ['/', ...OTHER_PAGES, '/search?q=x', '/authors/linyi/', '/nothing']) {
         const response = await page.goto(path)
         expect(response?.status(), path).toBe(path === '/nothing' ? 404 : 200)

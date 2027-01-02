@@ -37,6 +37,7 @@ from tests.integration.admin_client import (
 from tests.integration.author_content import PEN_NAME, seed_others, seed_writer, stored_rows
 from tests.integration.posts_factory import make_post
 from tests.integration.test_admin_access import (
+    _SITE_OPERATIONS,
     _admin_operations,
     _answers,
     _assert_refused,
@@ -215,7 +216,12 @@ async def test_写作接口只对作者开放__权限表逐格(
         ("POST", f"{_MY_DATA}/leave"),
     }
     assert {("POST", f"{_POSTS}/{{post_id}}/{name}") for name in ("submit", "publish")} <= writing
-    assert reviews
+    # the admin pages and the review of profiles are the owner's only, not writing routes
+    assert reviews >= _SITE_OPERATIONS | {
+        ("GET", f"{_ADMIN}/profile-reviews"),
+        ("POST", f"{_ADMIN}/profile-reviews/approve"),
+        ("POST", f"{_ADMIN}/profile-reviews/return"),
+    }
 
     cookie = None if who.sub is None else token(sub=who.sub, mfa=who.mfa)
     async with admin_client(postgres_url, app=app, cookie=cookie) as client:
