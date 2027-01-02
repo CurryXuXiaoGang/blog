@@ -344,6 +344,7 @@ test.describe('从提交到公开', () => {
       await expect(page.getByRole('link', { name: TITLE })).toBeVisible()
     }
     await other.goto('/write')
+    await expect(other.getByRole('main').getByText('还没有文章')).toBeVisible()
     await expect(other.getByRole('main')).not.toContainText(TITLE)
   })
 })
