@@ -26,4 +26,4 @@
 
 ## 4. 收尾
 
-- [ ] 4.1 量首屏脚本并改设计基线（Req: 文章目录；Verify: `post-quality.spec.ts` 输出 ≤ 153600，阅读 diff）
+- [x] 4.1 量首屏脚本并改设计基线（Req: 文章目录；Verify: `post-quality.spec.ts` 输出 ≤ 153600，阅读 diff）
