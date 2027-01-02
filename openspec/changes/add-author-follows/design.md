@@ -67,6 +67,12 @@
 - **D15 关注时对作者资料那一行加 `FOR KEY SHARE`** —— 作者正好在退出时，结果是 404 或记录一起删掉，不会报 500 —— Agent 自定。
 - **D16 /me 的导出说明、删除确认与完成提示，开关开着才提「关注」** —— 关着时提了，读者找不到；开着时不提，说明就不完整 —— Agent 自定 —— docs/baseline/design.md §6。
 - **D17 代码放新模块 `content/follows` 与 `features/author-follows`；清理接进现有的读者数据删除，不另登记一份** —— Agent 自定 —— arch.md §3。
+- **D22 叠着写：从 `feature/add-post-rankings`（1e48da72）切分支，不等前置合入** —— 备选：等前置全部合入 `main` 再开工 —— 协调者决定（2027-01-02）。草稿 PR 的目标分支是 `feature/add-post-rankings`，正文写明要等哪几个先合。对计划的影响：
+  - Task 0 里「前置已归档」改为合并之前再核对一次；MODIFIED 已对照 1e48da72 的主规格，只差「关注」。
+  - 迁移先接在 0019 后面；PR 62 用 0020、PR 55 用 0021，合并之前再改号。
+  - `add-post-covers` 合进来以前列表本来就没有小图；合进来以后传 `withCovers={false}` 并补测试（D19）。
+  - `add-article-sidebar` 合进来以前只做作者主页上的「关注」，`followable` 先加在现有的单个作者接口上；作者卡片上的按钮随后做。
+- **D23 规划依据的基线从 d5816895 更新到 ab1d2022** —— 中间只改了 `docs/baseline/design.md` §5 的链接、文章卡片、分类导航、页签、排行榜几行与 `docs/baseline/prod.md` §3 的 `taxonomy` 一行，与本设计没有冲突 —— Agent 自定。
 
 **作者的几种情形**
 
