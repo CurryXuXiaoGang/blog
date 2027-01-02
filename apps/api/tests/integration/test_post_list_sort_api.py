@@ -169,7 +169,10 @@ async def test_列表接口的排序__没通过的改动与下线的文章不上
     await _post(db_session, "second", day=1, views=1, likes=1)
     await _post(db_session, "draft", views=1000, likes=20, status=PostStatus.DRAFT)
     await _post(db_session, "gone", views=1000, likes=20, status=PostStatus.UNPUBLISHED)
-    app = build_app(postgres_url, reactions_enabled=True, view_count_enabled=True)
+    # a listed writer writes only while open writing is on (add-open-writing D22)
+    app = build_app(
+        postgres_url, open_writing=True, reactions_enabled=True, view_count_enabled=True
+    )
     admin = "/api/v1/admin/posts"
     changed, new = uuid.uuid4(), uuid.uuid4()
 

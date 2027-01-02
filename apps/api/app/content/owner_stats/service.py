@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.content.authors.repositories import find_profile
+from app.content.authors.repositories import count_proposals, find_profile, list_proposals
 from app.content.owner_stats import repositories
 from app.content.owner_stats.schemas import (
     AccountDetail,
@@ -18,6 +18,7 @@ from app.content.owner_stats.schemas import (
     Overview,
     OwnerTodo,
     TodoPost,
+    TodoProfile,
     TopPost,
 )
 from app.content.review.repositories import (
@@ -94,7 +95,7 @@ async def account(session: AsyncSession, account_id: str, owner_id: str) -> Acco
 
 
 async def todo(session: AsyncSession) -> OwnerTodo:
-    """The oldest of the submissions that wait: the same as the site owner's list shows."""
+    """The oldest of what waits: the same as the site owner's lists show."""
     posts = []
     for row in await list_submissions(session, offset=0, limit=_LATEST):
         item = listed(row)
@@ -107,9 +108,20 @@ async def todo(session: AsyncSession) -> OwnerTodo:
                 is_update=item.is_update,
             )
         )
+    profiles = []
+    for profile in await list_proposals(session, offset=0, limit=_LATEST):
+        # only waiting ones are listed, and the check constraint gives those a name and a time
+        assert profile.proposed_name is not None and profile.proposed_at
+        profiles.append(
+            TodoProfile(
+                pen_name=profile.name,
+                proposed_pen_name=profile.proposed_name,
+                submitted_at=profile.proposed_at.astimezone(UTC),
+            )
+        )
     return OwnerTodo(
         posts=posts,
         posts_total=await count_submissions(session),
-        profiles=[],
-        profiles_total=0,
+        profiles=profiles,
+        profiles_total=await count_proposals(session),
     )

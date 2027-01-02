@@ -585,7 +585,8 @@ async def test_公开文章列表接口__没公开的标题标签与数字都不
             user_id=WRITER,
         )
         await _counted(db_session, hidden, views=7777, likes=3)
-    app = build_app(postgres_url, view_count_enabled=on, reactions_enabled=on)
+    # open writing in both cases: a listed writer writes only then (add-open-writing D22)
+    app = build_app(postgres_url, open_writing=True, view_count_enabled=on, reactions_enabled=on)
     posts, post_id = "/api/v1/admin/posts", str(uuid.uuid4())
     old = {
         "slug": "shown",

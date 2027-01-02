@@ -39,7 +39,7 @@ from app.content.review.schemas import (
 from app.content.tags import clean_tags
 from app.core.db.repositories import limit_lock_waits, waited_too_long
 from app.core.errors import ForbiddenError, NotFoundError, UnauthorizedError
-from app.core.writers import hold_membership
+from app.core.writers import hold_membership, lock_stops
 
 _Submission = Row[PostReview, PostWorkingCopy, str | None, str | None, str | None]
 
@@ -66,15 +66,19 @@ async def decided_soon(
 
 
 async def hold_writer(session: AsyncSession, user_id: str) -> None:
-    """Hold the list row of the writer whose work the site owner decides on, before any other
-    lock; call it inside `decided_soon`."""
+    """Hold the list row of the writer whose work the site owner decides on, and queue behind a
+    stop of them, before any other lock; call it inside `decided_soon`. A stop does not keep what
+    the writer handed in before it from being decided (add-open-writing D13)."""
     try:
         async with unless_writer_leaving(session):
-            await hold_membership(session, user_id)
+            await hold_membership(session, user_id, by_owner=True)
     except ForbiddenError, UnauthorizedError:
         # the writer has left, or the account is gone: the owner is told about what waited,
         # not about an account (design D16 of add-post-review)
         raise review_gone() from None
+    # a stop changes nothing of what is decided, but is waited for as any other work on the writer:
+    # the busy answer of `decided_soon`, should that take too long (add-writer-controls D10)
+    await lock_stops(session, user_id)
 
 
 def listed(row: _Submission) -> PendingReview:

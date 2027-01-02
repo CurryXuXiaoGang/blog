@@ -62,6 +62,7 @@ const SESSIONS = {
   reader: () => token('e2e-reader', { mfa: false, nickname: '读者甲' }),
   'other-reader': () => token('e2e-other-reader', { mfa: false }),
   writer: () => token('e2e-writer'),
+  newcomer: () => token('e2e-newcomer', { mfa: false }),
   stale: forged,
 }
 

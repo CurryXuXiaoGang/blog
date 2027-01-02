@@ -9,6 +9,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import ColumnElement, SQLColumnExpression, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -20,14 +21,22 @@ from app.content.interactions.models import PostViewCount
 from app.content.media.models import Media
 from app.content.media.repositories import reference
 from app.content.models import Post, PostSlug, PostStatus, PostWorkingCopy
+from app.content.review.models import PostReview
 from app.core.db.ownership import owned_by
-from app.core.writers import KEPT_OWNER, REMOVED_OWNER, AuthorAccount
+from app.core.writers import KEPT_OWNER, REMOVED_OWNER, AuthorAccount, WritingStop
 
-# Every UPDATE below names updated_at with its own value, which keeps onupdate from refreshing it:
-# the time of leaving on these rows would link them to the account's other traces.
+# Every UPDATE below names updated_at, which keeps onupdate from refreshing it: the time of leaving
+# on these rows would link them to the account's other traces. What stays public keeps its own
+# value; what does not keeps only the day of it, as a time from just before leaving links them too.
 
 # what a removed publication shows: neither column may be empty
 _REMOVED_TEXT = "已删除"
+
+
+def _day_of(column: ColumnElement[Any] | SQLColumnExpression[Any]) -> ColumnElement[datetime]:
+    """A time to the day only, as the marker of a deleted account has the exact one of leaving.
+    The day is the author's (Asia/Shanghai)."""
+    return func.date_trunc("day", column, "Asia/Shanghai")
 
 
 def _written_by(
@@ -60,7 +69,9 @@ async def keep_published(session: AsyncSession, user_id: str) -> None:
             tags=Post.tags,
             language=Post.language,
             user_id=KEPT_OWNER,
-            updated_at=PostWorkingCopy.updated_at,
+            # readers never saw these
+            created_at=_day_of(PostWorkingCopy.created_at),
+            updated_at=_day_of(PostWorkingCopy.updated_at),
         )
     )
     bodies = (await session.scalars(select(Post.body_markdown).where(*published))).all()
@@ -82,11 +93,18 @@ async def keep_published(session: AsyncSession, user_id: str) -> None:
 
 async def remove_posts(session: AsyncSession, user_id: str) -> None:
     """The rows stay, so that their addresses are never handed out again."""
-    # before the owner changes: this finds the posts by the account id
+    # before the owner changes: these two find the posts by the account id
     await session.execute(
         delete(PostViewCount).where(
             PostViewCount.post_id.in_(select(Post.id).where(_written_by(Post.user_id, user_id)))
         )
+    )
+    await session.execute(
+        update(PostSlug)
+        .where(
+            PostSlug.post_id.in_(select(Post.id).where(_written_by(Post.user_id, user_id))),
+        )
+        .values(created_at=_day_of(PostSlug.created_at), updated_at=_day_of(PostSlug.updated_at))
     )
     await session.execute(
         update(Post)
@@ -99,9 +117,11 @@ async def remove_posts(session: AsyncSession, user_id: str) -> None:
             tag_keys=[],
             language="zh",
             status=PostStatus.UNPUBLISHED,
-            published_at=func.coalesce(Post.published_at, Post.created_at),
+            # a first publication was public, and may not change (a trigger)
+            published_at=func.coalesce(Post.published_at, _day_of(Post.created_at)),
             user_id=REMOVED_OWNER,
-            updated_at=Post.updated_at,
+            created_at=_day_of(Post.created_at),
+            updated_at=_day_of(Post.updated_at),
         )
     )
 
@@ -118,9 +138,10 @@ async def remove_working_copies(session: AsyncSession, user_id: str) -> None:
             tags=[],
             language="zh",
             version=1,
-            deleted_at=func.coalesce(PostWorkingCopy.deleted_at, func.now()),
+            deleted_at=_day_of(func.coalesce(PostWorkingCopy.deleted_at, func.now())),
             user_id=REMOVED_OWNER,
-            updated_at=PostWorkingCopy.updated_at,
+            created_at=_day_of(PostWorkingCopy.created_at),
+            updated_at=_day_of(PostWorkingCopy.updated_at),
         )
     )
 
@@ -131,9 +152,10 @@ async def remove_media(session: AsyncSession, user_id: str) -> None:
         update(Media)
         .where(_written_by(Media.user_id, user_id))
         .values(
-            deleted_at=func.coalesce(Media.deleted_at, func.now()),
+            deleted_at=_day_of(func.coalesce(Media.deleted_at, func.now())),
             user_id=REMOVED_OWNER,
-            updated_at=Media.updated_at,
+            created_at=_day_of(Media.created_at),
+            updated_at=_day_of(Media.updated_at),
         )
     )
 
@@ -225,12 +247,55 @@ async def export_media(session: AsyncSession, owner_id: str | None) -> Sequence[
     return (await session.scalars(query)).all()
 
 
-async def export_profile(session: AsyncSession, owner_id: str | None) -> dict[str, str | None]:
-    """What readers see of the writer; every value None when there is no profile."""
-    query = select(AuthorProfile.handle, AuthorProfile.name, AuthorProfile.bio).where(
-        owned_by(AuthorProfile.user_id, owner_id)
-    )
+async def export_reviews(
+    session: AsyncSession, owner_id: str | None
+) -> dict[uuid.UUID, PostReview]:
+    """Where the writer's posts are in review, by post id; the owner's are never reviewed."""
+    if owner_id is None:
+        return {}
+    query = select(PostReview).where(owned_by(PostReview.user_id, owner_id))
+    return {review.post_id: review for review in await session.scalars(query)}
+
+
+async def export_profile(
+    session: AsyncSession, owner_id: str | None
+) -> dict[str, str | datetime | None]:
+    """What readers see of the writer and, of anyone but the site owner, what they proposed in its
+    place; every value None where there is nothing."""
+    columns: dict[str, SQLColumnExpression[Any]] = {
+        "handle": AuthorProfile.handle,
+        "name": AuthorProfile.name,
+        "bio": AuthorProfile.bio,
+    }
+    if owner_id is not None:
+        columns |= {
+            "proposedName": AuthorProfile.proposed_name,
+            "proposedBio": AuthorProfile.proposed_bio,
+            "proposedAt": AuthorProfile.proposed_at,
+            "proposalReason": AuthorProfile.proposal_reason,
+        }
+    query = select(*columns.values()).where(owned_by(AuthorProfile.user_id, owner_id))
     row = (await session.execute(query)).one_or_none()
-    if row is None:
-        return {"handle": None, "name": None, "bio": None}
-    return {"handle": row.handle, "name": row.name, "bio": row.bio}
+    return dict(zip(columns, row or [None] * len(columns), strict=True))
+
+
+async def export_membership(
+    session: AsyncSession, owner_id: str | None
+) -> dict[str, str | datetime | None]:
+    """Since when they write, what they agreed to and since when they are stopped; nothing, not
+    even the names, for the site owner, who is never listed."""
+    if owner_id is None:
+        return {}
+    query = (
+        select(AuthorAccount.created_at, AuthorAccount.guidelines_version, WritingStop.stopped_at)
+        .outerjoin(WritingStop, WritingStop.user_id == AuthorAccount.user_id)
+        .where(AuthorAccount.user_id == owner_id)
+    )
+    # none when they left since the guard let them in
+    row = (await session.execute(query)).one_or_none()
+    started_at, guidelines_version, stopped_at = row or (None, None, None)
+    return {
+        "startedAt": started_at,
+        "guidelinesVersion": guidelines_version,
+        "stoppedAt": stopped_at,
+    }

@@ -25,8 +25,8 @@ from tests.auth_keys import ISSUER, jwks, make_keypair, sign
 # fake account ids
 AUTHOR = "900000000123"
 STRANGER = "900000000456"
-WRITER = "900000000789"  # invited, so only let in while listed
-WRITER_B = "900000000987"  # a second invited writer
+WRITER = "900000000789"  # let in while listed, and open writing is on
+WRITER_B = "900000000987"  # a second writer
 SITE = "https://blog.curryxu.com"
 
 KEY, JWK = make_keypair("admin")
@@ -39,6 +39,12 @@ def token(*, mfa: bool = True, sub: str = AUTHOR, **claims: object) -> str:
 async def add_writer(session: AsyncSession, user_id: str) -> None:
     session.add(AuthorAccount(user_id=user_id))
     await session.commit()
+
+
+def open_writing_in(app: FastAPI) -> None:
+    """What `build_app(open_writing=True)` makes, of an app that another test wants closed."""
+    app.state.settings.author_profiles_enabled = True
+    app.state.settings.open_writing_enabled = True
 
 
 def seen_of(handle: str, name: str, bio: str = "") -> str:
@@ -61,9 +67,10 @@ async def admin_client(
     author: str | None = AUTHOR,
     cookie: str | EllipsisType | None = ...,  # ... is a token built from mfa and sub
     app: FastAPI | None = None,
+    open_writing: bool = False,
 ) -> AsyncIterator[httpx.AsyncClient]:
     """Requests carry the cx_access cookie and Origin unless given as None."""
-    app = app or build_app(postgres_url, author=author)
+    app = app or build_app(postgres_url, author=author, open_writing=open_writing)
     headers = {}
     if cookie is ...:
         cookie = token(mfa=mfa, sub=sub)
@@ -89,7 +96,12 @@ def same_app_client(app: FastAPI, *, sub: str | None) -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=transport, base_url="http://test", headers=headers)
 
 
-def build_app(postgres_url: str, *, author: str | None = AUTHOR, **settings: Any) -> FastAPI:
+def build_app(
+    postgres_url: str, *, author: str | None = AUTHOR, open_writing: bool = False, **settings: Any
+) -> FastAPI:
+    """With `open_writing`, both switches that it takes are on, so a listed writer may write."""
+    if open_writing:
+        settings["author_profiles_enabled"] = True
     # every setting the guard reads is explicit, whatever the developer's shell exports
     return create_app(
         Settings(
@@ -98,6 +110,7 @@ def build_app(postgres_url: str, *, author: str | None = AUTHOR, **settings: Any
             public_site_url=SITE,
             auth_service_url=ISSUER,
             author_account_id=None if author is None else SecretStr(author),
+            open_writing_enabled=open_writing,
             **settings,
         )
     )

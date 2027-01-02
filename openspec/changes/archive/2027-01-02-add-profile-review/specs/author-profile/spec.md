@@ -160,7 +160,7 @@
 #### Scenario: 还没有文章公开过
 - **GIVEN** 乙没有文章公开过
 - **WHEN** 乙用中文和英文界面打开资料页
-- **THEN** 依次写「笔名、主页地址和简介会在第一篇文章通过时一起公开。」与「Your pen name, page address and bio become public when your first post is approved.」，主页地址不是链接
+- **THEN** 依次写「站长通过你的第一篇文章后，笔名、主页地址和简介会一起公开。」与「Your pen name, page address and bio become public once the site owner approves your first post.」，主页地址不是链接
 
 #### Scenario: 站长的资料页
 - **WHEN** 站长打开资料页并保存新简介

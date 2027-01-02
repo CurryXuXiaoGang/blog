@@ -193,7 +193,7 @@ async def test_同时进行的写请求上限__每个账号同时只处理一个
     assert upload.result().status_code == 201
     assert sorted(task.result().status_code for task in leaving) == [204] + [429] * (_MANY - 1)
     assert not any(rows_of(await stored_rows(db_session), _GUESTS[0]).values())
-    assert (await _leave(guests[0])).json()["code"] == "not_author"
+    assert (await _leave(guests[0])).json()["code"] == "not_started"
     await _assert_none_held(app)
 
 

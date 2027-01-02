@@ -14,9 +14,10 @@ import httpx
 import jwt
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.authors.models import AuthorProfile
 from app.content.interactions.models import PostFavorite, PostLike, PostViewCount, SiteViewDay
 from app.content.models import Post, PostWorkingCopy
 from app.content.owner_stats import repositories
@@ -676,6 +677,58 @@ async def test_总后台读等待审核的内容__超过50篇(
 
     assert [post["title"] for post in body["posts"]] == [f"p{n}标题" for n in range(50)]
     assert body["postsTotal"] == 51
+
+
+async def _proposes(
+    session: AsyncSession, handle: str, name: str, new_name: str, *, user_id: str, at: datetime
+) -> None:
+    """A writer whose new name, and a new bio, wait for the site owner."""
+    await add_writer(session, user_id)
+    await make_profile(session, handle, name, user_id=user_id, bio=f"{handle}的简介")
+    await session.execute(
+        update(AuthorProfile)
+        .where(AuthorProfile.handle == handle)
+        .values(proposed_name=new_name, proposed_bio=f"{handle}的新简介", proposed_at=at)
+    )
+    await session.commit()
+
+
+async def test_总后台读等待审核的内容__有等待审核的资料(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    # stored later first; the second one changes only the bio
+    await _proposes(db_session, "yi", "王五", "王五", user_id=WRITER_B, at=_AT + timedelta(hours=1))
+    await _proposes(db_session, "jia", "林一", "林二", user_id=WRITER, at=_AT)
+
+    answer = await _ask(postgres_url, "GET", "/todo")
+
+    assert answer.status_code == 200, answer.text
+    assert answer.json() == {
+        "posts": [],
+        "postsTotal": 0,
+        "profiles": [
+            {"penName": "林一", "proposedPenName": "林二", "submittedAt": "2026-12-01T08:00:00Z"},
+            {"penName": "王五", "proposedPenName": "王五", "submittedAt": "2026-12-01T09:00:00Z"},
+        ],
+        "profilesTotal": 2,
+    }
+    for told in (WRITER, WRITER_B, "简介"):
+        assert told not in answer.text
+
+
+async def test_总后台读等待审核的内容__超过50份资料(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    for number in reversed(range(51)):  # stored newest first, listed oldest first
+        at = _AT + timedelta(minutes=number)
+        await _proposes(
+            db_session, f"w{number}", f"旧{number}", f"新{number}", user_id=f"w{number}", at=at
+        )
+
+    body = await _todo(postgres_url)
+
+    assert [item["proposedPenName"] for item in body["profiles"]] == [f"新{n}" for n in range(50)]
+    assert body["profilesTotal"] == 51
 
 
 async def test_总后台读等待审核的内容__拿错凭证(postgres_url: str) -> None:

@@ -146,29 +146,24 @@ type ListProps = {
   authUrl: string
   /** The way into the admin pages, drawn only once the account is known to be the owner's. */
   ownerEntry: ReactNode
-  invited: boolean
-  setInvited(invited: boolean): void
+  guest: boolean
+  setGuest(guest: boolean): void
 }
 
 /** The author's posts, read by the browser. Nothing of them is in the page as served. */
 export default function PostTable(props: { authUrl: string; ownerEntry?: ReactNode }) {
   const { authUrl, ownerEntry } = props
   // Only when the account is known not to be the site owner's (design D15).
-  const [invited, setInvited] = useState(false)
+  const [guest, setGuest] = useState(false)
   // Around all of the page: what is worded outside of it gets the owner's words.
   return (
-    <IsOwner value={!invited}>
-      <PostList
-        authUrl={authUrl}
-        ownerEntry={ownerEntry}
-        invited={invited}
-        setInvited={setInvited}
-      />
+    <IsOwner value={!guest}>
+      <PostList authUrl={authUrl} ownerEntry={ownerEntry} guest={guest} setGuest={setGuest} />
     </IsOwner>
   )
 }
 
-function PostList({ authUrl, ownerEntry, invited, setInvited }: ListProps) {
+function PostList({ authUrl, ownerEntry, guest, setGuest }: ListProps) {
   const api = useMemo(() => createAdminApi(authUrl), [authUrl])
   const [listing, setListing] = useState<Listing | null>(null)
   const [backups, setBackups] = useState<StoredBackup[]>([])
@@ -187,7 +182,7 @@ function PostList({ authUrl, ownerEntry, invited, setInvited }: ListProps) {
     const timer = setTimeout(() => setSlow(true), 1001)
     const me = api.me()
     void me.then((account) => {
-      if (current) setInvited(account.ok && account.data.isOwner === false)
+      if (current) setGuest(account.ok && account.data.isOwner === false)
     })
     void readList(api).then(async (read) => {
       if (!current) return
@@ -211,17 +206,17 @@ function PostList({ authUrl, ownerEntry, invited, setInvited }: ListProps) {
       current = false
       clearTimeout(timer)
     }
-  }, [api, attempt, setInvited])
+  }, [api, attempt, setGuest])
 
   const reload = useCallback(() => {
     setListing(null)
     setHasProfile(false)
     setIsOwner(null)
     setBackups([])
-    setInvited(false)
+    setGuest(false)
     setSlow(false)
     setAttempt((n) => n + 1)
-  }, [setInvited])
+  }, [setGuest])
 
   // A page brought back by the back button still shows what it read before.
   useEffect(() => {
@@ -277,7 +272,7 @@ function PostList({ authUrl, ownerEntry, invited, setInvited }: ListProps) {
         )}
       </div>
       {data && backups.length > 0 && <BackupList backups={backups} onDiscard={discard} />}
-      {invited && <QuotaCard api={api} />}
+      {guest && <QuotaCard api={api} />}
       <div role="status">
         {!listing && slow && <p className={styles.text}>{t('loading')}</p>}
         {failure && <AuthNotice failure={failure} authUrl={authUrl} onRetry={retry} />}

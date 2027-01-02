@@ -549,6 +549,7 @@ async def test_审核页__变化项_和通过后读者看到的一致(
     stored = select(Post.title, Post.summary, Post.body_markdown, Post.tags, Post.language)
     stored = stored.where(Post.id == post_id)
     before = (await db_session.execute(stored)).mappings().one()
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)  # or nothing can be approved
     submission = await _submit(writer, db_session, post_id)
 
     told = (await owner.get(f"{_REVIEWS}/{submission}")).json()["changed"]

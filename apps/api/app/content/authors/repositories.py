@@ -4,12 +4,25 @@ import uuid
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 
-from sqlalchemy import ColumnElement, Row, Select, and_, exists, func, or_, select, update
+from sqlalchemy import (
+    ColumnElement,
+    Row,
+    Select,
+    Text,
+    and_,
+    exists,
+    func,
+    literal,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer_group
 
 from app.content.authors.models import AuthorProfile
+from app.content.interactions.models import PostViewCount
 from app.content.models import Post, PostStatus
 from app.core.db.ownership import same_owner
 from app.core.writers import AuthorAccount
@@ -51,6 +64,19 @@ async def find_author(session: AsyncSession, handle: str) -> Row[AuthorProfile, 
         .having(or_(AuthorProfile.user_id.is_(None), func.count(Post.id) > 0))
     )
     return (await session.execute(statement)).one_or_none()
+
+
+async def sum_views(session: AsyncSession, user_id: str | None) -> int:
+    """How often the writer's published posts have been read; NULL is the site owner."""
+    statement = (
+        select(func.coalesce(func.sum(PostViewCount.views), 0))
+        .join(Post, Post.id == PostViewCount.post_id)
+        .where(
+            same_owner(Post.user_id, literal(user_id, Text)), Post.status == PostStatus.PUBLISHED
+        )
+    )
+    # PostgreSQL sums bigint into numeric
+    return int((await session.execute(statement)).scalar_one())
 
 
 async def find_profile(session: AsyncSession, user_id: str | None) -> AuthorProfile | None:
@@ -127,10 +153,10 @@ async def update_profile(
     await session.execute(statement.values(dict(values)))
 
 
-async def names_of_others(session: AsyncSession, profile_id: uuid.UUID) -> Sequence[str]:
+async def names_of_others(session: AsyncSession, profile_id: uuid.UUID | None) -> Sequence[str]:
     """The public and the waiting pen names of every other profile, the site owner's included."""
     # by profile id: the owner's account id is NULL, which no `user_id != ...` matches
-    others = AuthorProfile.id != profile_id
+    others = AuthorProfile.id.is_distinct_from(profile_id)  # None: all of them
     statement = select(AuthorProfile.name).where(others)
     waiting = select(AuthorProfile.proposed_name).where(
         others, AuthorProfile.proposed_at.is_not(None)
@@ -138,10 +164,38 @@ async def names_of_others(session: AsyncSession, profile_id: uuid.UUID) -> Seque
     return (await session.scalars(statement.union_all(waiting))).all()
 
 
+async def is_name_used(session: AsyncSession, name: str) -> bool:
+    used = exists().where(func.lower(AuthorProfile.name) == func.lower(name))
+    return bool(await session.scalar(select(used)))
+
+
+async def is_handle_used(session: AsyncSession, handle: str) -> bool:
+    return bool(await session.scalar(select(exists().where(AuthorProfile.handle == handle))))
+
+
+async def add_profile(
+    session: AsyncSession, user_id: str, *, handle: str, name: str, bio: str
+) -> AuthorProfile:
+    """IntegrityError, with the transaction still good, when somebody has the name or the address;
+    while who has it is just leaving, this waits for that."""
+    profile = AuthorProfile(user_id=user_id, handle=handle, name=name, bio=bio)
+    async with session.begin_nested():
+        session.add(profile)
+    return profile
+
+
+def _broken_constraint(error: IntegrityError) -> str | None:
+    return getattr(getattr(error.orig, "diag", None), "constraint_name", None)
+
+
 def is_name_conflict(error: IntegrityError) -> bool:
     """Whether another author has the name; no other integrity error means that."""
-    diagnostics = getattr(error.orig, "diag", None)
-    return getattr(diagnostics, "constraint_name", None) in (
+    return _broken_constraint(error) in (
         "uq_author_profiles_lower_name",
         "uq_author_profiles_lower_proposed_name",
     )
+
+
+def is_handle_conflict(error: IntegrityError) -> bool:
+    """Whether another author has the page address."""
+    return _broken_constraint(error) == "uq_author_profiles_handle"

@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.models import Post, PostWorkingCopy
 from app.content.review import service as review_service
-from app.core.writers import KEPT_OWNER, REMOVED_OWNER, AuthorAccount
+from app.core.writers import KEPT_OWNER, REMOVED_OWNER, AuthorAccount, stop_writing
 from tests.auth_keys import jwks, sign
 from tests.integration.admin_client import (
     AUTHOR,
@@ -216,9 +216,10 @@ async def test_从写作页进后台__概况给出待审核的数目(
 
     after = await owner.get(_SITE)
 
-    assert (before.status_code, before.json()) == (200, {"pendingPosts": 0})
-    assert after.json() == {"pendingPosts": (await owner.get(_REVIEWS)).json()["total"]}
-    assert after.json() == {"pendingPosts": 1}
+    assert (before.status_code, before.json()) == (200, {"pendingPosts": 0, "pendingProfiles": 0})
+    waiting = (await owner.get(_REVIEWS)).json()["total"]
+    assert after.json() == {"pendingPosts": waiting, "pendingProfiles": 0}
+    assert waiting == 1
 
 
 # Taking down
@@ -616,6 +617,18 @@ async def test_恢复匿名文章__两个恢复同时到(
     _refused(second, 409, "not_restorable")
     assert (await reader.get(_HELLO)).status_code == 200
     assert _logged(caplog) == [(logging.INFO, f"site_admin action=restore id={post_id}")]
+
+
+async def test_下线任何一篇文章__被停写的人的文章(
+    owner: httpx.AsyncClient, reader: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    post_id = await _published(db_session)
+    async with db_session.begin():
+        assert await stop_writing(db_session, WRITER, _NOW)
+
+    assert (await _take_down(owner, post_id)).status_code == 204
+
+    await _gone(reader)
 
 
 # Waiting for locks

@@ -69,7 +69,7 @@ async def _site(postgres_url: str, session: AsyncSession, **settings: Any) -> As
     await make_profile(session, "yi", "乙", user_id=WRITER_B)
     for account in (WRITER, WRITER_B):
         await add_writer(session, account)
-    app = build_app(postgres_url, author_profiles_enabled=True, **settings)
+    app = build_app(postgres_url, open_writing=True, **settings)
     clock = _Clock()
     app.state.clock = clock
     async with (

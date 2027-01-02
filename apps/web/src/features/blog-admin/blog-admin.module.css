@@ -71,9 +71,10 @@ details.panel.panel[open] {
   margin: 0 0 var(--space-2);
 }
 
-/* A writer's words, which may have no place to break. */
+/* A writer's own words: as typed, and broken rather than pushing the page wide. */
 .words {
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .before {
@@ -126,4 +127,28 @@ details.panel.panel[open] {
 
 .decide {
   justify-content: flex-end;
+}
+
+/* Who was stopped and has left stands apart from those on the list. */
+.departed {
+  margin: var(--space-6) 0 var(--space-3);
+  font-size: var(--text-lg);
+}
+
+/* Twice the class, to win over the writing pages' own margins. */
+.total.total {
+  margin-bottom: var(--space-4);
+}
+
+/* With no name above it, the time needs no room to stand off from one. */
+.departedTime.departedTime {
+  margin-top: 0;
+}
+
+/*
+ * Two texts side by side with two buttons need room: without it the buttons go below. Twice the
+ * class, so that the row's own width for its text does not win by coming later.
+ */
+.profile.profile {
+  flex-basis: calc(8 * var(--space-12));
 }

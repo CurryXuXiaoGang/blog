@@ -12,6 +12,7 @@ import Review from './Review'
 const api = {
   site: vi.fn(),
   reviews: vi.fn(),
+  profileReviews: vi.fn(),
   review: vi.fn(),
   approve: vi.fn(),
   sitePosts: vi.fn(),
@@ -71,6 +72,7 @@ const click = (element: HTMLElement) => act(async () => fireEvent.click(element)
 beforeEach(() => {
   cleanup()
   Object.values(api).forEach((call) => call.mockReset())
+  api.profileReviews.mockResolvedValue(paged([]))
   api.site.mockResolvedValue(ok({ pendingPosts: 1 }))
   api.reviews.mockResolvedValue(paged([waiting]))
   api.sitePosts.mockResolvedValue(paged([post]))

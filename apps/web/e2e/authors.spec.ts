@@ -7,6 +7,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { signIn } from './auth'
 import {
+  openWriting,
   addWriter,
   clearAuthors,
   clearPosts,
@@ -325,6 +326,8 @@ test.describe('维护自己的资料', () => {
   test('其他作者的编辑页写明通过后署名，以及提交后站长能看到', async ({ context, page }) => {
     seedAuthor({ userId: LIN, handle: 'linyi', name: '林一' })
     addWriter(LIN)
+    // a writer on the list writes only while open writing is on (add-open-writing design D22)
+    openWriting(true)
     try {
       await signIn(context, 'writer', { account: LIN })
       await page.goto('/write/edit')
@@ -333,6 +336,7 @@ test.describe('维护自己的资料', () => {
       await expect(page.getByText('提交审核后站长能看到提交的那一版')).toBeVisible()
       await expect(page.getByText('网站上别人看不到你的草稿')).toHaveCount(0)
     } finally {
+      openWriting(false)
       removeWriter(LIN)
     }
   })
@@ -466,7 +470,7 @@ test.describe('作者名字的对齐与点击范围', () => {
         }
       }
 
-      seedAuthor({ userId: LIN, handle: 'linyi', name })
+      seedAuthor({ userId: LIN, handle: 'linyi', name, bio: BIO })
       seedPosts([
         about('jia', '数据库索引与缓存', 1, LIN),
         about('bing', '数据库索引怎么选', 3, LIN),
@@ -489,11 +493,8 @@ test.describe('作者名字的对齐与点击范围', () => {
       const related = page.locator('section[aria-labelledby="related-posts"] li')
       await measureList('相关文章', related, 1)
       await measure('文章页标题下', page.locator(`article header ${NAMED}`), heading(page))
-      await measure(
-        '关于作者',
-        page.locator(`section[aria-labelledby="about-author"] ${NAMED}`),
-        page.locator('#about-author'),
-      )
+      const card = page.getByRole('region', { name: '关于作者' })
+      await measure('作者卡片', card.locator(NAMED), card.getByText(BIO, { exact: true }))
 
       await page.goto('/authors/linyi/')
       expect.soft(await hasNoHorizontalScroll(page), '作者主页横向滚动').toBe(true)
@@ -508,9 +509,11 @@ test('作者名字的对齐与点击范围 / 桌面宽度的文章页不扩大�
   await page.setViewportSize({ width: 1024, height: 768 })
   await page.goto('/posts/lin-1/')
 
-  const links = page.locator(
-    ':is(article header, section[aria-labelledby="about-author"]) a[href="/authors/linyi/"]',
-  )
+  const links = page
+    .locator(
+      ':is(article header, section[aria-labelledby^="about-author"]) a[href="/authors/linyi/"]',
+    )
+    .filter({ visible: true })
   await expect(links).toHaveCount(2)
   for (const link of await links.all()) {
     expect(await link.evaluate((el) => getComputedStyle(el, '::after').content)).toBe('none')

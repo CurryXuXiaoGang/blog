@@ -73,8 +73,8 @@ async def test_作者公开资料__四种归属在每个公开列表里的署名
         ] == [
             ("owners", "站长笔名"),
             ("linyis", "林一"),
-            ("bare", "未署名"),
-            ("kept", "已注销的作者"),
+            ("bare", "未署名 · Unsigned"),
+            ("kept", "已注销的作者 · Former author"),
         ]
 
         sitemap = ElementTree.fromstring((await client.get("/api/v1/sitemap.xml")).content)

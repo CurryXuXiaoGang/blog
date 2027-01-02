@@ -9,7 +9,15 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.content.site_admin.schemas import SiteOverview, SitePostPage, TakeDownInput
+from app.content.site_admin.schemas import (
+    ResumeWriterInput,
+    SiteOverview,
+    SitePostPage,
+    SiteWriterPage,
+    Stopped,
+    StopWriterInput,
+    TakeDownInput,
+)
 from app.content.site_admin.service import SiteAdminService
 from app.core.admin import OwnerRoute, require_owner
 from app.core.db.session import get_session
@@ -62,3 +70,23 @@ async def take_down_site_post(post_id: uuid.UUID, data: TakeDownInput, service: 
 )
 async def restore_site_post(post_id: uuid.UUID, service: Service) -> None:
     await service.restore(post_id)
+
+
+@site_admin_router.get("/writers")
+async def list_site_writers(
+    service: Service,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=50)] = 10,
+) -> SiteWriterPage:
+    return await service.list_writers(page, page_size)
+
+
+# whom they act on is in the body: an address would put it into the access logs (D1)
+@site_admin_router.post("/writers/stop", responses=problem_responses(429))
+async def stop_site_writer(data: StopWriterInput, service: Service) -> Stopped:
+    return await service.stop(data.profile_id)
+
+
+@site_admin_router.post("/writers/resume", status_code=204, responses=problem_responses(429))
+async def resume_site_writer(data: ResumeWriterInput, service: Service) -> None:
+    await service.resume(data.stopped_at)

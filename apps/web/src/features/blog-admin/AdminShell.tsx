@@ -11,7 +11,7 @@ import { useRead } from './useRead'
 
 type Props = {
   authUrl: string
-  current?: 'pending' | 'posts'
+  current?: 'pending' | 'posts' | 'authors'
   title: AdminKey
   /** Changes when what waits may have changed, so that the number is read again. */
   decided?: number
@@ -56,7 +56,7 @@ export default function AdminShell(props: Props) {
         >
           {t('pending')}
           <span role="status" className={own.count}>
-            {result?.ok ? ` ${result.data.pendingPosts}` : ''}
+            {result?.ok ? ` ${result.data.pendingPosts + (result.data.pendingProfiles ?? 0)}` : ''}
           </span>
         </a>
         <a
@@ -65,6 +65,13 @@ export default function AdminShell(props: Props) {
           aria-current={here('posts')}
         >
           {t('allPosts')}
+        </a>
+        <a
+          className={`${styles.button} ${own.section}`}
+          href="/write/admin/authors"
+          aria-current={here('authors')}
+        >
+          {t('authors')}
         </a>
       </nav>
       {children}

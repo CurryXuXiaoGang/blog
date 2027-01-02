@@ -5,6 +5,7 @@ import type { AdminKey } from './messages'
 export function failureKey(failure: AdminFailure, otherwise: AdminKey): AdminKey {
   if (failure.kind === 'writer_leaving') return 'writerLeaving'
   if (failure.kind === 'review_busy') return 'reviewBusy'
+  if (failure.kind === 'writer_busy') return 'writerBusy'
   if (failure.kind === 'profile_changed') return 'profileChanged'
   if (failure.kind === 'profile_missing') return 'profileMissing'
   if (failure.kind === 'validation') {

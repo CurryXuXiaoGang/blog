@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import bodies
 from app.core.quota.slots import Places
-from tests.integration.admin_client import SITE, STRANGER, same_app_client, token
+from tests.integration.admin_client import AUTHOR, SITE, STRANGER, same_app_client, token
 from tests.integration.author_content import rows_of, stored_rows
 from tests.integration.posts_factory import make_post
 from tests.integration.test_account_events import _URL, _bearer, _event
@@ -161,10 +161,10 @@ async def test_请求体先收完再处理__没收完的到时间回408别人照
     ("sub", "mfa", "origin", "status", "code"),
     [
         (None, True, SITE, 401, "unauthenticated"),
-        (_GUESTS[0], False, SITE, 403, "mfa_required"),
+        (AUTHOR, False, SITE, 403, "mfa_required"),
         (_GUESTS[0], True, "https://curryxu.com", 403, "origin_not_allowed"),
     ],
-    ids=["未登录", "未过两步验证", "错误来源"],
+    ids=["未登录", "站长未过两步验证", "错误来源"],
 )
 async def test_请求体先收完再处理__不查数据库就能拒绝的不读请求体(
     app: FastAPI,
@@ -192,8 +192,10 @@ async def test_请求体先收完再处理__不查数据库就能拒绝的不读
 async def test_请求体先收完再处理__不是作者的先说没有权限(
     app: FastAPI, guests: list[httpx.AsyncClient], content: bytes
 ) -> None:
+    app.state.settings.open_writing_enabled = False
     async with same_app_client(app, sub=STRANGER) as stranger:
         refused = await _create(stranger, content)
+    app.state.settings.open_writing_enabled = True  # for who may write
     invalid = await _create(guests[0], content)
 
     assert (refused.status_code, refused.json()["code"]) == (403, "not_author")
@@ -323,7 +325,7 @@ async def test_请求体先收完再处理__退出和注销不受影响(
     assert ended.status_code == 204, ended.text
     for body in waiting:
         body.more.set()
-    expected = (403, "not_author") if way == "退出写作" else (401, "unauthenticated")
+    expected = (403, "not_started") if way == "退出写作" else (401, "unauthenticated")
     for task in sending:
         answer = await task
         assert (answer.status_code, answer.json()["code"]) == expected
