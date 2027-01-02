@@ -18,11 +18,14 @@ const ok = (data: object) => ({ data, response: new Response(null, { status: 200
 const refused = (status: number) =>
   ({ error: { status }, response: new Response(null, { status }) }) as never
 
-const item = (slug: string) => ({
+// As the API writes it: a whole address.
+const THUMBNAIL = 'https://blog.curryxu.com/media/0123456789abcdef0123456789abcdef-thumb.jpg'
+
+const item = (slug: string, coverImageUrl: string | null = THUMBNAIL) => ({
   slug,
   title: `标题 ${slug}`,
   summary: '摘要',
-  coverImageUrl: '/media/0123456789abcdef0123456789abcdef-1600x1200.png',
+  coverImageUrl,
   url: `https://blog.curryxu.com/posts/${slug}/`,
   publishedAt: '2026-12-26T17:00:00Z',
   updatedAt: '2026-12-26T17:00:00Z',
@@ -35,7 +38,7 @@ const item = (slug: string) => ({
 })
 
 const listed = (slugs: string[], total = slugs.length, followed = 1, page = 1) =>
-  ok({ items: slugs.map(item), page, pageSize: 10, total, followed })
+  ok({ items: slugs.map((slug) => item(slug)), page, pageSize: 10, total, followed })
 
 /** An answer given when the test says so. */
 function later() {
@@ -97,13 +100,21 @@ describe('喜欢', () => {
     ])
   })
 
-  it('喜欢 / 每项没有小图：带 coverImageUrl 的条目也没有 img', async () => {
+  it('喜欢 / 每项没有小图：带小图地址的条目没有图，也没有空框', async () => {
+    read.mockResolvedValue(
+      ok({ items: [item('a', null)], page: 1, pageSize: 10, total: 1, followed: 1 }),
+    )
+    const plain = await open()
+    const without = plain.container.querySelector('li')!.outerHTML
+    plain.unmount()
     read.mockResolvedValue(listed(['a']))
     const { container } = await open()
 
     expect(screen.getByRole('link', { name: '标题 a' })).toHaveAttribute('href', '/posts/a/')
     expect(container.querySelector('img, picture, source, [style*="url("]')).toBeNull()
     expect(container.innerHTML).not.toContain('/media/')
+    // The same as for a post that has no picture: no box is kept for one.
+    expect(container.querySelector('li')!.outerHTML).toBe(without)
   })
 
   it.each(['FollowingList.tsx'])(

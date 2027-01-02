@@ -111,7 +111,9 @@ export default function FollowingList({ page }: { page: number }) {
       )}
       {list && list.total > 0 && (
         <>
-          {list.items.length > 0 && <PostList posts={list.items} />}
+          {/* No pictures: the address of one, which reaches the access logs, would tell whose
+              post is listed here (add-author-follows D19). */}
+          {list.items.length > 0 && <PostList posts={list.items} withCovers={false} />}
           {/* Past the end, after unfollowing: the way back is still there. */}
           <Pagination
             page={page}

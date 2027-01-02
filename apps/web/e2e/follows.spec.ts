@@ -1105,6 +1105,43 @@ test.describe('打开这两页不透露关注了谁', () => {
     })
   }
 
+  for (const width of [1280, 390]) {
+    test(`喜欢 / 不放小图 ${width}px：文章有小图，打开「喜欢」一张也不请求`, async ({
+      page,
+      context,
+    }) => {
+      clearPosts()
+      const image = await uploadAsLin(context, page)
+      seedPosts(notes(11, `示例正文。\n\n![示例图](${image})`))
+      seedFollows(READER, ['linyi'])
+      await signIn(context, 'reader')
+
+      const reading = await context.newPage()
+      await reading.setViewportSize({ width, height: 800 })
+      const asked = addresses(reading)
+      const pictures = () => asked.filter((url) => url.includes('/media/'))
+      const answer = reading.waitForResponse(LISTED)
+      await reading.goto(`${SITE}${FOLLOWING}`)
+      // There is a small picture to ask for: the list the browser reads names it.
+      const { items } = (await (await answer).json()) as { items: { coverImageUrl: string }[] }
+      const thumbnail = new URL(items[0]!.coverImageUrl).pathname
+      expect(thumbnail).toContain('-thumb.jpg')
+
+      await expect(titles(reading)).toHaveCount(10)
+      await reading.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+      await reading.waitForLoadState('networkidle')
+      expect(pictures()).toEqual([])
+      // Said apart: a phone asks for no small picture even where a list has them.
+      await expect(card(reading).locator('img, picture')).toHaveCount(0)
+
+      if (width === 1280) {
+        // The home page does ask for it, so the recording would have seen it here as well.
+        await reading.goto(`${SITE}/`)
+        await expect.poll(pictures).toContain(`${SITE}${thumbnail}`)
+      }
+    })
+  }
+
   for (const width of [1280, 375]) {
     test(`打开我的页 ${width}px：点任何链接之前，网址里看不出关注了谁`, async ({
       page,
